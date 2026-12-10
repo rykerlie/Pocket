@@ -293,6 +293,9 @@ class ToolExecutor(
 
     private suspend fun executeInner(call: InputItem.FunctionCall, current: CompressedScreen?): ToolResult =
         try {
+            // Enforce before argument parsing, screen refreshes, or dispatch; even a stale/malicious tool call
+            // must not read or act on the screen when the user disabled screen control.
+            if (!screenControl && call.name in SCREEN_CONTROL_TOOLS) return error("screen control is off in Settings")
             if (current != null && call.name in SCREEN_TOOLS && interruptedSinceRead()) return interrupted()
             val args = parseArgs(call.argumentsJson)
             if (call.name in TWO_FINGER_TOOLS) checkGestureTarget(args)
@@ -1288,6 +1291,8 @@ class ToolExecutor(
             "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "batch",
             "get_screen", "screenshot", "wait", "open_route",
         )
+        /** Screen control is a strict deny-by-default gate for every screen module tool except list_apps. */
+        private val SCREEN_CONTROL_TOOLS: Set<String> = DEVICE_TOOLS + setOf("delegate")
         /** How long a batch step's target label may take to appear, and how often the screen is re-read. */
         const val TARGET_WAIT_MS = 3000L
         const val TARGET_POLL_MS = 150L
