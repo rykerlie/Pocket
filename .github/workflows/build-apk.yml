@@ -40,7 +40,22 @@ jobs:
           chmod 600 "$HOME/.android/debug.keystore"
 
       - name: Test screen-control-off guard
-        run: ./gradlew testDebugUnitTest --tests 'com.phoneuse.agent.ToolSpecsPinTest.screenControlOffHidesAndRejectsScreenActions' --no-daemon --max-workers=1
+        run: ./gradlew testDebugUnitTest --tests 'com.phoneuse.agent.ToolSpecsPinTest.screenControlOffHidesAndRejectsScreenActions' --no-daemon --max-workers=1 --stacktrace
+
+      - name: Publish test failure details
+        if: failure()
+        shell: bash
+        run: |
+          shopt -s nullglob
+          reports=(app/build/test-results/testDebugUnitTest/*.xml)
+          if ((${#reports[@]} == 0)); then
+            echo 'No JUnit XML report was produced; failure occurred during compilation or test setup.'
+            exit 0
+          fi
+          for report in "${reports[@]}"; do
+            message="$(python3 -c 'import html,sys,xml.etree.ElementTree as ET; r=ET.parse(sys.argv[1]).getroot(); print(" | ".join((f.get("message", "") + " " + (f.text or "")).strip() for f in r.iter() if f.tag in ("failure", "error")))' "$report" | tr '\n' ' ' | cut -c1-3000)"
+            echo "::error title=Unit test failure::$message"
+          done
 
       - name: Build APK
         run: ./gradlew assembleDebug --no-daemon --max-workers=1
