@@ -28,7 +28,7 @@ internal object ToolRegistry {
             // Our fork: keyless Tavily web search (works on any network/VPN; ChatCompletions has no hosted search).
             TavilySearchModule(),
             // Our fork: read document text directly — no screen, no app launch.
-            ReadDocumentModule(),
+            ReadDocumentModule(d.context),
             // Our fork: the terminal (Termux RUN_COMMAND), permission and destructive-gate checked per call.
             d.context?.let { TermuxShellModule(it, d.gate) },
             ConnectorModule(d.connectors, d.confirming),
