@@ -42,6 +42,8 @@ data class ToolResult(
     val remembered: MemoryRef? = null,
     /** A memory forget removed; the reply shows "잊었어요 · <text> [되돌리기]" for it. */
     val forgotten: ForgottenMemory? = null,
+    /** Rendered local document pages to include as image parts in the next model request. */
+    val modelImages: List<InputItem.UserImage> = emptyList(),
 )
 
 /** Malformed or missing arguments; reported as "ERROR: invalid arguments: ...". */

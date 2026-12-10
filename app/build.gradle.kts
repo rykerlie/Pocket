@@ -97,9 +97,6 @@ dependencies {
     // Claude (Anthropic API key). Its Jackson Kotlin module needs kotlin-reflect at the compiler's version.
     implementation(libs.anthropic.java)
     implementation(libs.kotlin.reflect)
-    // On-device OCR fallback for scanned/image-only PDFs opened with read_document.
-    implementation("com.google.mlkit:text-recognition:16.0.1")
-
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)

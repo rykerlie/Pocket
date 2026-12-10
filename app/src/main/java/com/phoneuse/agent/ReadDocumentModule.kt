@@ -1,41 +1,38 @@
 package com.phoneuse.agent
 
-import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Color
-import android.graphics.Matrix
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
-import com.google.android.gms.tasks.Tasks
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import android.util.Base64
+import com.phoneuse.model.InputItem
 import com.phoneuse.model.ToolSpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.intOrNull
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipInputStream
 
 /**
  * Reads the text inside a document file directly through the file system — no screen, no app launch.
  * Plain text formats, Office Open XML (docx/xlsx/pptx via their zip XML, exact text), and PDFs with a
- * simple text layer (best-effort extraction), with on-device OCR fallback for scanned/image PDFs. Added by our fork; MIT license retained.
+ * simple text layer (best-effort extraction), and renders PDF pages as images for the vision model. Added by our fork; MIT license retained.
  */
-internal class ReadDocumentModule(private val appContext: Context?) : ToolModule {
+internal class ReadDocumentModule : ToolModule {
     override val specs: List<ToolSpec> = listOf(
         ToolSpec(
             "read_document",
             "Read the text inside a document file directly, without opening it and without using the " +
                 "screen: plain text (txt, md, csv, json, log, xml, html, code), Word (.docx), Excel " +
-                "(.xlsx), PowerPoint (.pptx), and PDFs (including scanned PDFs via on-device OCR). Returns extracted text, capped. " +
-                "Prefer this over opening a document in an app to read it.",
-            schema(listOf("path"), mapOf("path" to prop("string", "Absolute path of the document"))),
+                "(.xlsx), PowerPoint (.pptx), and PDFs. PDF pages are rendered and sent to the vision model as images. " +
+                "Read up to five pages per call; use start_page to continue. Prefer this over opening a document in an app.",
+            schema(listOf("path"), mapOf("path" to prop("string", "Absolute path of the document"), "start_page" to prop("integer", "1-based first PDF page to render; defaults to 1"))),
         ),
     )
 
@@ -49,10 +46,10 @@ internal class ReadDocumentModule(private val appContext: Context?) : ToolModule
         if (!raw.startsWith("/") || raw.contains("..")) {
             return ToolResult("ERROR: give an absolute path without ..", null, null, null)
         }
-        return withContext(Dispatchers.IO) { read(File(raw)) }
+        return withContext(Dispatchers.IO) { read(File(raw), args) }
     }
 
-    private fun read(file: File): ToolResult {
+    private fun read(file: File, args: JsonObject): ToolResult {
         if (!file.exists()) return ToolResult("ERROR: no such file: ${file.path}", null, null, null)
         if (file.isDirectory) return ToolResult("ERROR: that is a folder; list_dir lists folders", null, null, null)
         if (file.length() > maxBytes) {
@@ -64,12 +61,15 @@ internal class ReadDocumentModule(private val appContext: Context?) : ToolModule
             return ToolResult("ERROR: cannot read ${file.path}: ${e.message}", null, null, null)
         }
         val name = file.name.lowercase()
+        if (name.endsWith(".pdf")) {
+            val startPage = args["start_page"]?.jsonPrimitive?.intOrNull ?: 1
+            return renderPdf(file, bytes, startPage)
+        }
         val body = try {
             when {
                 name.endsWith(".docx") -> officeXml(bytes, "word/document.xml", "w:p", "w:t")
                 name.endsWith(".pptx") -> pptxText(bytes)
                 name.endsWith(".xlsx") -> xlsxText(bytes)
-                name.endsWith(".pdf") -> pdfText(bytes, file)
                 else -> plainText(bytes)
             }
         } catch (e: DocumentException) {
@@ -220,11 +220,46 @@ internal class ReadDocumentModule(private val appContext: Context?) : ToolModule
 
     // ---- PDF best-effort text ----
 
-    private fun pdfText(bytes: ByteArray, file: File): String {
-        val embeddedText = runCatching { extractPdfTextLayer(bytes) }.getOrNull()
-        if (!embeddedText.isNullOrBlank()) return embeddedText
-        return recognizePdfPages(file)
+    /** Render a bounded page window as image parts so the selected model can inspect diagrams and visual content. */
+    private fun renderPdf(file: File, bytes: ByteArray, startPage: Int): ToolResult {
+        if (startPage < 1) return ToolResult("ERROR: start_page must be 1 or greater", null, null, null)
+        val descriptor = try { ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY) }
+        catch (e: Exception) { return ToolResult("ERROR: cannot open PDF: ${e.message}", null, null, null) }
+        try {
+            PdfRenderer(descriptor).use { renderer ->
+                if (startPage > renderer.pageCount) return ToolResult("ERROR: PDF has only ${renderer.pageCount} pages", null, null, null)
+                val lastPage = minOf(renderer.pageCount, startPage + PAGE_WINDOW - 1)
+                val images = ArrayList<InputItem.UserImage>(lastPage - startPage + 1)
+                for (pageNumber in startPage..lastPage) {
+                    val page = renderer.openPage(pageNumber - 1)
+                    try {
+                        val scale = minOf(1.8f, 1500f / page.width)
+                        val width = (page.width * scale).toInt().coerceAtLeast(1)
+                        val height = (page.height * scale).toInt().coerceAtLeast(1)
+                        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                        try {
+                            bitmap.eraseColor(android.graphics.Color.WHITE)
+                            page.render(bitmap, null, android.graphics.Matrix().apply { setScale(scale, scale) }, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            val encoded = ByteArrayOutputStream().use { out ->
+                                bitmap.compress(Bitmap.CompressFormat.JPEG, 76, out)
+                                out.toByteArray()
+                            }
+                            images += InputItem.UserImage(Base64.encodeToString(encoded, Base64.NO_WRAP), "image/jpeg")
+                        } finally { bitmap.recycle() }
+                    } finally { page.close() }
+                }
+                val embedded = runCatching { extractPdfTextLayer(bytes) }.getOrNull()
+                val header = "${file.path}\nRendered PDF pages $startPage-$lastPage of ${renderer.pageCount} and sent them as images for visual inspection."
+                val next = if (lastPage < renderer.pageCount) "\nTo continue, read the same file with start_page=${lastPage + 1}." else "\nThis is the final page window."
+                val text = embedded?.takeIf { it.isNotBlank() }?.let { "\n\nEmbedded text (best effort):\n${it.take(maxChars)}" }.orEmpty()
+                return ToolResult(header + next + text, null, null, null, modelImages = images)
+            }
+        } catch (e: Exception) {
+            return ToolResult("ERROR: could not render PDF pages: ${e.message}", null, null, null)
+        } finally { descriptor.close() }
     }
+
+    private companion object { const val PAGE_WINDOW = 5 }
 
     /** Best-effort extraction for PDFs with simple, uncompressed or Flate-compressed content streams. */
     private fun extractPdfTextLayer(bytes: ByteArray): String {
@@ -250,51 +285,6 @@ internal class ReadDocumentModule(private val appContext: Context?) : ToolModule
         val printable = result.count { it.isLetterOrDigit() || it.isWhitespace() || it in ".,;:!?()[]{}\"'@#&%*+=/|-_<>" }
         if (result.isEmpty() || printable * 5 < result.length * 3) throw DocumentException("PDF text layer unreadable")
         return result
-    }
-
-    /** Render local PDF pages and run bundled on-device Latin OCR; never uploads document contents. */
-    private fun recognizePdfPages(file: File): String {
-        if (appContext == null) throw DocumentException("PDF has no readable text layer; OCR is unavailable")
-        val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        try {
-            PdfRenderer(descriptor).use { renderer ->
-                if (renderer.pageCount == 0) throw DocumentException("PDF contains no pages")
-                val pageLimit = minOf(renderer.pageCount, 40)
-                val output = StringBuilder()
-                for (index in 0 until pageLimit) {
-                    val page = renderer.openPage(index)
-                    try {
-                        // Bound bitmap size to limit memory use on lower-end phones.
-                        val scale = minOf(2.0f, 1800f / page.width)
-                        val width = (page.width * scale).toInt().coerceAtLeast(1)
-                        val height = (page.height * scale).toInt().coerceAtLeast(1)
-                        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                        try {
-                            bitmap.eraseColor(Color.WHITE)
-                            page.render(bitmap, null, Matrix().apply { setScale(scale, scale) }, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            val text = Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0))).text.trim()
-                            if (text.isNotEmpty()) output.append("\nPage ").append(index + 1).append("\n").append(text).append('\n')
-                        } finally {
-                            bitmap.recycle()
-                        }
-                    } finally {
-                        page.close()
-                    }
-                    if (output.length >= maxChars) break
-                }
-                if (renderer.pageCount > pageLimit) output.append("\n[OCR stopped after ").append(pageLimit).append(" of ").append(renderer.pageCount).append(" pages]")
-                if (output.isBlank()) throw DocumentException("OCR found no readable text in this PDF")
-                return output.toString().trim()
-            }
-        } catch (e: DocumentException) {
-            throw e
-        } catch (e: Exception) {
-            throw DocumentException("Could not OCR this PDF: ${e.message ?: "PDF rendering failed"}")
-        } finally {
-            recognizer.close()
-            descriptor.close()
-        }
     }
 
     private fun inflate(raw: ByteArray): ByteArray? {

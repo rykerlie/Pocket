@@ -417,6 +417,9 @@ class AgentLoop(
                 input += call
                 addOutput(InputItem.FunctionOutput(call.callId, annotate(output, step, description, result.screen)), result.screen)
                 result.screenshot?.let { addImage(input, it) }
+                if (result.modelImages.isNotEmpty()) {
+                    input += InputItem.UserText("Rendered local document pages for visual inspection:", result.modelImages)
+                }
                 result.screen?.let { current = it }
                 result.card?.let { emit(AgentEvent.Card(it)) }
                 result.remembered?.let { emit(AgentEvent.Remembered(it)) }
