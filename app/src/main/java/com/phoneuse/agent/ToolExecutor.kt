@@ -346,9 +346,8 @@ class ToolExecutor(
      * interruption count, the element a step acted on, the app last launched and the settle after each step.
      */
     /**
-     * Settings "Screen control" off: the model keeps only list_apps / open_app / open_uri / wait from the screen
-     * module; every tool that reads or touches the screen is left out of the offered list (the model never sees
-     * it) and refused here if a call still arrives, per the [ToolModule.offered] contract.
+     * Settings "Screen control" off: only list_apps remains from the screen module. Screen reads, waits, app launches,
+     * URI launches and gestures are omitted from the model's tool list and refused if a stale call still arrives.
      */
     private class ScreenGate(private val inner: ToolModule) : ToolModule {
         override val specs: List<ToolSpec> get() = inner.specs
@@ -359,7 +358,7 @@ class ToolExecutor(
             else ToolResult("ERROR: screen control is off in Settings.", null, null, null)
 
         companion object {
-            private val KEEP = setOf("list_apps", "open_app", "open_uri", "wait")
+            private val KEEP = setOf("list_apps")
         }
     }
 

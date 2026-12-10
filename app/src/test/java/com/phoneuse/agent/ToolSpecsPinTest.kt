@@ -2,6 +2,7 @@ package com.phoneuse.agent
 
 import com.phoneuse.chat.ConversationSearch
 import com.phoneuse.memory.InMemoryMemoryStore
+import com.phoneuse.model.InputItem
 import com.phoneuse.model.ToolSpec
 import com.phoneuse.phone.AlarmSource
 import com.phoneuse.phone.AlarmTool
@@ -32,7 +33,9 @@ import com.phoneuse.screen.ScreenSnapshot
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
 import java.lang.reflect.Proxy
 import java.security.MessageDigest
 
@@ -87,6 +90,19 @@ class ToolSpecsPinTest {
 
     @Test fun noToolTellsTheModelToWriteKorean() {
         for (s in full().specs) assertFalse(s.name, "${s.description}${s.parameters}".contains("in Korean"))
+    }
+
+    @Test fun screenControlOffHidesAndRejectsScreenActions() = runBlocking {
+        val executor = ToolExecutor(device(), FakeUserGate(), screenControl = false)
+        val forbidden = setOf(
+            "get_screen", "screenshot", "tap", "long_press", "type_text", "scroll", "swipe", "pinch",
+            "rotate", "two_finger_swipe", "press_key", "batch", "delegate", "open_app", "open_uri", "wait",
+        )
+        assertTrue(forbidden.intersect(executor.specs.map { it.name }.toSet()).isEmpty())
+        for (name in forbidden) {
+            val call = InputItem.FunctionCall("screen-off-$name", name, "{}")
+            assertTrue(name, executor.execute(call, null).output.contains("screen control is off"))
+        }
     }
 
     @Test fun bareToolListIsPinned() {
