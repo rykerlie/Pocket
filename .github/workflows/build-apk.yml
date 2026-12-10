@@ -40,7 +40,7 @@ jobs:
           chmod 600 "$HOME/.android/debug.keystore"
 
       - name: Test screen-control-off guard
-        run: ./gradlew testDebugUnitTest --tests 'com.phoneuse.agent.ToolSpecsPinTest.screenControlOffHidesAndRejectsScreenActions' --no-daemon --max-workers=1 --stacktrace
+        run: ./gradlew testDebugUnitTest --tests 'com.phoneuse.agent.ToolSpecsPinTest.screenControlOffHidesAndRejectsScreenActions' --tests 'com.phoneuse.agent.ToolSpecsPinTest.screenCaptureOffHidesAndRejectsScreenReads' --no-daemon --max-workers=1 --stacktrace
 
       - name: Publish test failure details
         if: failure()

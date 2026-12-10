@@ -296,6 +296,7 @@ class ToolExecutor(
             // Enforce before argument parsing, screen refreshes, or dispatch; even a stale/malicious tool call
             // must not read or act on the screen when the user disabled screen control.
             if (!screenControl && call.name in SCREEN_CONTROL_TOOLS) return error("screen control is off in Settings")
+            if (!screenshots && call.name in SCREEN_CAPTURE_TOOLS) return error("screen capture is off in Settings")
             if (current != null && call.name in SCREEN_TOOLS && interruptedSinceRead()) return interrupted()
             val args = parseArgs(call.argumentsJson)
             if (call.name in TWO_FINGER_TOOLS) checkGestureTarget(args)
@@ -367,6 +368,8 @@ class ToolExecutor(
 
     private inner class ScreenModule : ToolModule {
         override val specs: List<ToolSpec> get() = ScreenToolSpecs.all
+        override val offered: Set<String>
+            get() = if (screenshots) super.offered else specs.mapTo(HashSet()) { it.name } - SCREEN_CAPTURE_TOOLS
 
         override suspend fun run(name: String, args: JsonObject, context: ToolContext): ToolResult {
             val current = context.screen
@@ -1291,6 +1294,8 @@ class ToolExecutor(
             "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "batch",
             "get_screen", "screenshot", "wait", "open_route",
         )
+        /** Screen capture is disabled in the Text-only mode, so model tool calls cannot request a fresh screen. */
+        private val SCREEN_CAPTURE_TOOLS = setOf("get_screen", "screenshot")
         /** Screen control is a strict deny-by-default gate for every screen module tool except list_apps. */
         private val SCREEN_CONTROL_TOOLS: Set<String> = DEVICE_TOOLS + setOf("delegate")
         /** How long a batch step's target label may take to appear, and how often the screen is re-read. */

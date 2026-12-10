@@ -105,6 +105,15 @@ class ToolSpecsPinTest {
         }
     }
 
+    @Test fun screenCaptureOffHidesAndRejectsScreenReads() = runBlocking {
+        val executor = ToolExecutor(device(), FakeUserGate(), screenshots = false)
+        assertFalse(executor.specs.any { it.name == "get_screen" || it.name == "screenshot" })
+        for (name in listOf("get_screen", "screenshot")) {
+            val call = InputItem.FunctionCall("capture-off-$name", name, "{}")
+            assertTrue(name, executor.execute(call, null).output.contains("screen capture is off"))
+        }
+    }
+
     @Test fun bareToolListIsPinned() {
         val specs = ToolExecutor(device(), FakeUserGate()).specs
         assertEquals(BARE_NAMES, specs.map { it.name })
