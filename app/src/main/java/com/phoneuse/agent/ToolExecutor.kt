@@ -354,10 +354,10 @@ class ToolExecutor(
      */
     private class ScreenGate(private val inner: ToolModule) : ToolModule {
         override val specs: List<ToolSpec> get() = inner.specs
-        override val offered: Set<String> = inner.specs.mapTo(HashSet()) { it.name } - KEEP
+        override val offered: Set<String> = KEEP
         override val userText: Set<String> get() = inner.userText
         override suspend fun run(name: String, args: JsonObject, context: ToolContext): ToolResult =
-            if (name in offered) inner.run(name, args, context)
+            if (name in KEEP) inner.run(name, args, context)
             else ToolResult("ERROR: screen control is off in Settings.", null, null, null)
 
         companion object {
