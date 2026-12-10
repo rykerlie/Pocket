@@ -67,8 +67,11 @@ jobs:
           test -s "$APK"
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
-          "$AAPT" dump badging "$APK" | grep -q "versionName='0.0.12'"
+          BADGING="$("$AAPT" dump badging "$APK")"
+          VERSION="$(printf '%s\n' "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")"
           CERT="$("$APKSIGNER" verify --print-certs "$APK" | awk '/Signer #1 certificate SHA-256 digest:/ {print tolower($NF)}' | tr -d ':')"
+          echo "::notice title=APK checks::versionName=$VERSION; signer SHA-256=$CERT"
+          test "$VERSION" = '0.0.12'
           test "$CERT" = '51976ef1e91f699cf39639ace8bbe9e9757fdc4e04139c5ebe28bc469f54f70d'
 
       - name: Upload APK
