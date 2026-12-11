@@ -73,7 +73,7 @@ jobs:
           CERT="$(printf '%s\n' "$VERIFY_OUTPUT" | sed -nE 's/.*certificate SHA-256 digest:[[:space:]]*([[:xdigit:]:]+).*/\1/p' | head -n1 | tr '[:upper:]' '[:lower:]' | tr -d ':')"
           DIAGNOSTIC="$(printf '%s' "$VERIFY_OUTPUT" | tr '\n' ' ' | cut -c1-500)"
           echo "::notice title=APK checks::versionName=$VERSION; signer SHA-256=$CERT; $DIAGNOSTIC"
-          test "$VERSION" = '0.0.14'
+          test "$VERSION" = '0.0.15'
           test "$CERT" = '51976ef1e91f699cf39639ace8bbe9e9757fdc4e04139c5ebe28bc469f54f70d'
 
       - name: Publish direct APK download
@@ -82,18 +82,18 @@ jobs:
         shell: bash
         run: |
           APK='app/build/outputs/apk/debug/app-debug.apk'
-          RELEASE_APK='OpenPhoneUse-v0.0.14.apk'
+          RELEASE_APK='OpenPhoneUse-v0.0.15.apk'
           cp "$APK" "$RELEASE_APK"
-          gh release create v0.0.14 "$RELEASE_APK" \
+          gh release create v0.0.15 "$RELEASE_APK" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
-            --title 'OpenPhoneUse 0.0.14' \
-            --notes 'Pocket 0.0.14: safer screen-capture gating, directional game swipes, and bounded live progress in chat and screen takeover.'
+            --title 'OpenPhoneUse 0.0.15' \
+            --notes 'Pocket 0.0.15: generic screenshot analysis with on-device OCR and tap-and-verify checks.'
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OpenPhoneUse-v0.0.14
+          name: OpenPhoneUse-v0.0.15
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7

@@ -15,8 +15,8 @@ android {
         applicationId = "com.phoneuse"
         minSdk = 30
         targetSdk = 36
-        versionCode = 14
-        versionName = "0.0.14"
+        versionCode = 15
+        versionName = "0.0.15"
     }
 
     // The release key stays outside the repository: in ~/.openphoneuse/keystore.properties on the maintainer's
@@ -96,6 +96,7 @@ dependencies {
     implementation(libs.work.runtime)
     // Claude (Anthropic API key). Its Jackson Kotlin module needs kotlin-reflect at the compiler's version.
     implementation(libs.anthropic.java)
+    implementation(libs.mlkit.text.recognition)
     implementation(libs.kotlin.reflect)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)

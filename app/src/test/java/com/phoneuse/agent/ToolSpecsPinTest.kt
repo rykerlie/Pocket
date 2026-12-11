@@ -95,7 +95,7 @@ class ToolSpecsPinTest {
     @Test fun screenControlOffHidesAndRejectsScreenActions() = runBlocking {
         val executor = ToolExecutor(device(), FakeUserGate(), screenControl = false)
         val forbidden = setOf(
-            "get_screen", "screenshot", "tap", "long_press", "type_text", "scroll", "swipe", "drag", "spread_tap", "zoom_in", "zoom_out", "pinch",
+            "get_screen", "screenshot", "analyze_canvas", "tap_and_verify", "tap", "long_press", "type_text", "scroll", "swipe", "drag", "spread_tap", "zoom_in", "zoom_out", "pinch",
             "rotate", "two_finger_swipe", "press_key", "batch", "delegate", "open_app", "open_uri", "wait",
         )
         assertTrue(forbidden.intersect(executor.specs.map { it.name }.toSet()).isEmpty())
@@ -107,8 +107,8 @@ class ToolSpecsPinTest {
 
     @Test fun screenCaptureOffHidesAndRejectsScreenReads() = runBlocking {
         val executor = ToolExecutor(device(), FakeUserGate(), screenshots = false)
-        assertFalse(executor.specs.any { it.name == "get_screen" || it.name == "screenshot" })
-        for (name in listOf("get_screen", "screenshot")) {
+        assertFalse(executor.specs.any { it.name in setOf("get_screen", "screenshot", "analyze_canvas", "tap_and_verify") })
+        for (name in listOf("get_screen", "screenshot", "analyze_canvas", "tap_and_verify")) {
             val call = InputItem.FunctionCall("capture-off-$name", name, "{}")
             assertTrue(name, executor.execute(call, null).output.contains("screen capture is off"))
         }
@@ -122,13 +122,13 @@ class ToolSpecsPinTest {
 
     private companion object {
         val BARE_NAMES = listOf(
-            "tap", "long_press", "type_text", "scroll", "swipe", "drag", "spread_tap", "zoom_in", "zoom_out", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "list_apps",
+            "analyze_canvas", "tap_and_verify", "tap", "long_press", "type_text", "scroll", "swipe", "drag", "spread_tap", "zoom_in", "zoom_out", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "list_apps",
             "screenshot", "wait", "batch", "delegate", "get_screen",
             "list_dir", "search_files", "file_info", "mkdir", "move_file", "move_files", "copy_file", "rename_file", "trash_files",
             "ask_user", "hand_to_user", "open_route", "show_card", "finish", "update_plan", "web_search", "read_document",
         )
         val FULL_NAMES = listOf(
-            "tap", "long_press", "type_text", "scroll", "swipe", "drag", "spread_tap", "zoom_in", "zoom_out", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "list_apps",
+            "analyze_canvas", "tap_and_verify", "tap", "long_press", "type_text", "scroll", "swipe", "drag", "spread_tap", "zoom_in", "zoom_out", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "list_apps",
             "screenshot", "wait", "batch", "delegate", "get_screen",
             "list_dir", "search_files", "file_info", "mkdir", "move_file", "move_files", "copy_file", "rename_file", "trash_files",
             "ask_user", "hand_to_user",

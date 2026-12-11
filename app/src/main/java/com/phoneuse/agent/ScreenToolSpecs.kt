@@ -47,6 +47,21 @@ private val batchActions = buildJsonObject {
 internal object ScreenToolSpecs {
     val all: List<ToolSpec> = listOf(
         ToolSpec(
+            "analyze_canvas",
+            "Capture the current screen and return generic visual/UI objects only, with normalized bounding boxes, generic descriptions, and text found. Never infer game-specific entities or hardcode semantics. The screenshot is attached for vision analysis; if query is given, answer only about this screenshot. Return {screen_width, screen_height, objects:[{bbox:[x1,y1,x2,y2],label,text}]}.",
+            schema(props = mapOf("query" to prop("string", "Optional free-text question about the current screenshot."))),
+        ),
+        ToolSpec(
+            "tap_and_verify",
+            "Tap a point (x/y in display pixels) or bbox (normalized 0–1), compare screenshot and generic OCR/accessibility text before/after, and retry with small offsets up to retry times. expect: screen_changed, object_disappeared, text_decreased, or new_text_appeared:<text>. Reports success, attempts and before_texts/after_texts; caller determines meaning. Object disappearance is verified from generic visible UI/OCR regions, not domain-specific object classes.",
+            schema(required = listOf("target", "expect"), props = mapOf(
+                "target" to obj("x" to coordX, "y" to coordY, "bbox" to arr(prop("number", "Normalized coordinate from 0 to 1."), "Normalized [x1,y1,x2,y2] bounds.")),
+                "expect" to prop("string", "screen_changed | object_disappeared | text_decreased | new_text_appeared:<text>"),
+                "retry" to prop("integer", "Maximum retries after initial attempt (default 3)."),
+                "delay_ms" to prop("integer", "Wait after each tap before checking (default 500)."),
+            ) + RiskJudge.PROPS),
+        ),
+        ToolSpec(
             "tap",
             "Tap an element by index, or a point by x and y. Set user_authorized only if the user explicitly asked for this send/post action.",
             schema(

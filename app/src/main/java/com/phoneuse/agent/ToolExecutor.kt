@@ -19,10 +19,16 @@ import com.phoneuse.screen.TreeCompressor
 import com.phoneuse.screen.UiNode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import com.google.mlkit.vision.common.InputImage
+import android.graphics.BitmapFactory
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import kotlin.coroutines.resume
 import kotlin.math.hypot
 
 data class ToolResult(
@@ -374,6 +380,8 @@ class ToolExecutor(
         override suspend fun run(name: String, args: JsonObject, context: ToolContext): ToolResult {
             val current = context.screen
             return when (name) {
+                "analyze_canvas" -> analyzeCanvas(args)
+                "tap_and_verify" -> tapAndVerify(args)
                 "list_apps" -> listApps(args.str("query"))
                 "screenshot" -> screenshotTool()
                 "get_screen" -> observe()
@@ -1064,6 +1072,123 @@ class ToolExecutor(
         return ToolResult(apps.joinToString("\n") { "${it.label} (${it.packageName})" }, null, null, null)
     }
 
+    private data class OcrItem(val text: String, val bounds: Bounds)
+
+    private suspend fun recognizeText(image: ByteArray, screen: CompressedScreen): List<OcrItem> =
+        suspendCancellableCoroutine { continuation ->
+            val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            val bitmap = BitmapFactory.decodeByteArray(image, 0, image.size)
+            if (bitmap == null) {
+                if (continuation.isActive) continuation.resume(emptyList())
+                recognizer.close()
+                return@suspendCancellableCoroutine
+            }
+            val input = InputImage.fromBitmap(bitmap, 0)
+            recognizer.process(input)
+                .addOnSuccessListener { result ->
+                    if (continuation.isActive) continuation.resume(result.textBlocks.flatMap { block ->
+                        block.lines.mapNotNull { line -> line.boundingBox?.takeUnless { it.isEmpty }?.let { OcrItem(line.text, Bounds(it.left, it.top, it.right, it.bottom)) } }
+                    })
+                    recognizer.close()
+                }
+                .addOnFailureListener {
+                    if (continuation.isActive) continuation.resume(emptyList())
+                    recognizer.close()
+                }
+        }
+
+    private suspend fun analyzeCanvas(args: JsonObject): ToolResult {
+        if (!screenshots) return error("analyze_canvas needs screenshots enabled in Settings; use get_screen for text-only view")
+        val screen = requireVisible(readNow(), freshCapture = true)
+        val (visible, image) = checkedScreen(screen, Capture.PLAIN)
+        val ocr = image?.let { recognizeText(it, visible) }.orEmpty()
+        val objects = visible.elements.entries.mapNotNull { (index, node) ->
+            val b = node.bounds.clippedTo(visible.displayWidth, visible.displayHeight)
+            if (b.isEmpty) return@mapNotNull null
+            val label = node.className?.substringAfterLast('.')?.takeIf { it.isNotBlank() } ?: "visible UI element"
+            val text = visible.fullLabels[index]?.takeIf { it.isNotBlank() }
+            "{\"bbox\":[${b.left.toDouble()/visible.displayWidth},${b.top.toDouble()/visible.displayHeight},${b.right.toDouble()/visible.displayWidth},${b.bottom.toDouble()/visible.displayHeight}]," +
+                "\"label\":${JsonPrimitive(label)},\"text\":${text?.let { JsonPrimitive(it).toString() } ?: "null"}}"
+        }
+        val ocrObjects = ocr.map { item ->
+            val b = item.bounds.clippedTo(visible.displayWidth, visible.displayHeight)
+            "{\"bbox\":[${b.left.toDouble()/visible.displayWidth},${b.top.toDouble()/visible.displayHeight},${b.right.toDouble()/visible.displayWidth},${b.bottom.toDouble()/visible.displayHeight}],\"label\":\"recognized text\",\"text\":${JsonPrimitive(item.text)}}"
+        }
+        val body = "{\"screen_width\":${visible.displayWidth},\"screen_height\":${visible.displayHeight},\"objects\":[${(objects + ocrObjects).joinToString(",")}] }"
+        val query = args.str("query")
+        val prefix = if (query.isNullOrBlank()) body else "$body\nquery: $query (answer from the attached current screenshot only; use generic visual descriptions, no domain-specific labels)"
+        return ToolResult(prefix, visible, image, null)
+    }
+
+    private suspend fun tapAndVerify(args: JsonObject): ToolResult {
+        if (!screenshots) return error("tap_and_verify needs screenshots enabled in Settings")
+        val target = args["target"] as? JsonObject ?: throw ArgException("target must be an object with x/y or bbox")
+        val screen = requireVisible(readNow(), freshCapture = true)
+        val (beforeScreen, beforeImage) = checkedScreen(screen, Capture.PLAIN)
+        val beforeOcr = beforeImage?.let { recognizeText(it, beforeScreen) }.orEmpty()
+        val beforeTexts = (beforeScreen.fullLabels.values.filter { it.isNotBlank() } + beforeOcr.map { it.text }).distinct()
+        val expected = args.requireStr("expect")
+        val retry = (args.int("retry") ?: 3).also { if (it !in 0..10) throw ArgException("retry must be between 0 and 10") }
+        val delayMs = (args.int("delay_ms") ?: 500).also { if (it !in 0..10_000) throw ArgException("delay_ms must be between 0 and 10000") }
+        if (target["bbox"] != null && (target["x"] != null || target["y"] != null)) throw ArgException("target must be either x/y or bbox, not both")
+        val bbox = (target["bbox"] as? JsonArray)?.let { arr ->
+            if (arr.size != 4) throw ArgException("bbox must contain four normalized coordinates")
+            val nums = arr.map { it.toString().trim('"').toDoubleOrNull() ?: throw ArgException("bbox coordinates must be numbers") }
+            if (nums.any { it !in 0.0..1.0 } || nums[0] >= nums[2] || nums[1] >= nums[3]) throw ArgException("bbox must be normalized [x1,y1,x2,y2]")
+            Bounds((nums[0]*screen.displayWidth).toInt(), (nums[1]*screen.displayHeight).toInt(), (nums[2]*screen.displayWidth).toInt(), (nums[3]*screen.displayHeight).toInt())
+        }
+        val point = if (bbox != null) bbox.centerX to bbox.centerY else {
+            val x = target["x"]?.toString()?.trim('"')?.toIntOrNull() ?: throw ArgException("target needs x/y or bbox")
+            val y = target["y"]?.toString()?.trim('"')?.toIntOrNull() ?: throw ArgException("target needs x/y or bbox")
+            if (x !in 0 until screen.displayWidth || y !in 0 until screen.displayHeight) throw ArgException("target point outside visible screen")
+            x to y
+        }
+        val region = bbox ?: Bounds(point.first-24, point.second-24, point.first+25, point.second+25).clippedTo(screen.displayWidth, screen.displayHeight)
+        val beforeObjects = beforeScreen.elements.values.filter { it.bounds.intersects(region) }.map { it.className to it.bounds }
+        val beforeOcrInRegion = beforeOcr.filter { it.bounds.intersects(region) }
+        if (allowed("tap_and_verify", pointTarget(point.first, point.second, screen).index, screen, args, point) == Gate.DENIED) return cancelled()
+        val offsets = listOf(0 to 0, 8 to 0, -8 to 0, 0 to 8, 0 to -8, 8 to 8, -8 to 8, 8 to -8, -8 to -8, 16 to 0, -16 to 0)
+        var attempts = 0
+        var afterScreen = beforeScreen
+        var afterImage: ByteArray? = beforeImage
+        var afterOcrFinal: List<OcrItem> = beforeOcr
+        var afterOcrComputed = false
+        var success = false
+        val total = retry + 1
+        if (expected != "screen_changed" && expected != "object_disappeared" && expected != "text_decreased" && !expected.startsWith("new_text_appeared:")) {
+            throw ArgException("expect must be screen_changed, object_disappeared, text_decreased, or new_text_appeared:<text>")
+        }
+        for (i in 0 until total) {
+            val dxdy = offsets[i.coerceAtMost(offsets.lastIndex)]
+            val x = (point.first + dxdy.first).coerceIn(0, screen.displayWidth - 1)
+            val y = (point.second + dxdy.second).coerceIn(0, screen.displayHeight - 1)
+            if (!device.tap(x, y)) { attempts++; continue }
+            attempts++
+            if (delayMs > 0) delay(delayMs.toLong())
+            val fresh = requireVisible(readNow(), freshCapture = true)
+            val capture = checkedScreen(fresh, Capture.PLAIN)
+            afterScreen = capture.first
+            afterImage = capture.second
+            afterOcrComputed = expected != "screen_changed"
+            afterOcrFinal = if (afterOcrComputed) afterImage?.let { recognizeText(it, afterScreen) }.orEmpty() else emptyList()
+            val afterTextsNow = (afterScreen.fullLabels.values.filter { it.isNotBlank() } + afterOcrFinal.map { it.text }).distinct()
+            success = when {
+                expected == "screen_changed" -> !beforeImage.contentEquals(afterImage)
+                expected == "object_disappeared" -> (beforeObjects.isNotEmpty() || beforeOcrInRegion.isNotEmpty()) &&
+                    afterScreen.elements.values.none { it.bounds.intersects(region) && beforeObjects.any { old -> old.first == it.className } } &&
+                    afterOcrFinal.none { it.bounds.intersects(region) && beforeOcrInRegion.any { old -> old.text.equals(it.text, ignoreCase = true) } }
+                expected == "text_decreased" -> afterTextsNow.sumOf { it.count { c -> !c.isWhitespace() } } < beforeTexts.sumOf { it.count { c -> !c.isWhitespace() } }
+                expected.startsWith("new_text_appeared:") -> expected.substringAfter(':').trim().let { it.isNotEmpty() && afterTextsNow.any { t -> t.contains(it, ignoreCase = true) && beforeTexts.none { old -> old.contains(it, ignoreCase = true) } } }
+                else -> false
+            }
+            if (success) break
+        }
+        if (!afterOcrComputed && afterImage != null) afterOcrFinal = recognizeText(afterImage!!, afterScreen)
+        val afterTexts = (afterScreen.fullLabels.values.filter { it.isNotBlank() } + afterOcrFinal.map { it.text }).distinct()
+        val output = "{\"success\":$success,\"attempts\":$attempts,\"before_texts\":[${beforeTexts.joinToString(",") { JsonPrimitive(it).toString() }}],\"after_texts\":[${afterTexts.joinToString(",") { JsonPrimitive(it).toString() }}]}"
+        return ToolResult(output, afterScreen, afterImage, null)
+    }
+
     private suspend fun screenshotTool(): ToolResult {
         if (!screenshots) return error("screenshots are off in settings (text only); use get_screen")
         val (screen, shot) = checkedScreen(readNow(), Capture.PLAIN)
@@ -1372,15 +1497,15 @@ class ToolExecutor(
         )
         private const val STALE = "the screen changed since you read it, so element numbers are stale; choose again on the screen below."
         private val TWO_FINGER_TOOLS = setOf("rotate", "two_finger_swipe")
-        private val COORDINATE_GESTURES = setOf("swipe", "pinch", "zoom_in", "zoom_out", "drag", "spread_tap") + TWO_FINGER_TOOLS
-        private val SCREEN_TOOLS = setOf("tap", "long_press", "type_text", "scroll", "batch") + COORDINATE_GESTURES
+        private val COORDINATE_GESTURES = setOf("swipe", "pinch", "zoom_in", "zoom_out", "drag", "spread_tap", "tap_and_verify") + TWO_FINGER_TOOLS
+        private val SCREEN_TOOLS = setOf("tap", "long_press", "type_text", "scroll", "batch", "analyze_canvas", "tap_and_verify") + COORDINATE_GESTURES
         /** Tools that act on or read the phone screen; their results carry deviceTool=true. */
         val DEVICE_TOOLS: Set<String> = setOf(
             "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "zoom_in", "zoom_out", "drag", "spread_tap", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "batch",
-            "get_screen", "screenshot", "wait", "open_route",
+            "get_screen", "screenshot", "analyze_canvas", "tap_and_verify", "wait", "open_route",
         )
         /** Screen capture is disabled in the Text-only mode, so model tool calls cannot request a fresh screen. */
-        private val SCREEN_CAPTURE_TOOLS = setOf("get_screen", "screenshot")
+        private val SCREEN_CAPTURE_TOOLS = setOf("get_screen", "screenshot", "analyze_canvas", "tap_and_verify")
         /** Screen control is a strict deny-by-default gate for every screen module tool except list_apps. */
         private val SCREEN_CONTROL_TOOLS: Set<String> = DEVICE_TOOLS + setOf("delegate")
         /** How long a batch step's target label may take to appear, and how often the screen is re-read. */
