@@ -19,6 +19,8 @@ data class AgentUiState(
     val phase: AgentPhase = AgentPhase.IDLE,
     val lines: List<String> = emptyList(),
     val card: DockCard? = null,
+    /** Streamed assistant update shown in the chat and takeover dock; not private model reasoning. */
+    val liveText: String = "",
 )
 
 /** Sends to the displayed question or running task. A refused submission stays in the composer. */

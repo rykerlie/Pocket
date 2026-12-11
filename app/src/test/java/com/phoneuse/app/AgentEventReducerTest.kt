@@ -25,6 +25,14 @@ class AgentEventReducerTest {
         assertEquals(listOf("시작", "hi"), s.lines)
     }
 
+    @Test fun streamedAssistantUpdateIsKeptAndReset() {
+        val first = reduce(start, AgentEvent.TextDelta("I’ll check the screen"))
+        val second = reduce(first, AgentEvent.TextDelta(", then tap Settings."))
+        assertEquals("I’ll check the screen, then tap Settings.", second.liveText)
+        assertEquals("", reduce(second, AgentEvent.TextReset).liveText)
+        assertEquals("", reduce(second, AgentEvent.Thinking).liveText)
+    }
+
     @Test fun usageLeavesStateUnchanged() {
         assertEquals(start, reduce(start, AgentEvent.Usage(1, 2, 3, 4)))
     }

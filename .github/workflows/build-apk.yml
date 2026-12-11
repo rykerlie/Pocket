@@ -40,7 +40,7 @@ jobs:
           chmod 600 "$HOME/.android/debug.keystore"
 
       - name: Test screen-control-off guard
-        run: ./gradlew testDebugUnitTest --tests 'com.phoneuse.agent.ToolSpecsPinTest' --tests 'com.phoneuse.agent.ToolExecutorTest.directionalSwipeWorksOnGamesAndCanvasScreens' --tests 'com.phoneuse.agent.ToolExecutorTest.directionalSwipeRejectsImpossibleEndpoints' --no-daemon --max-workers=1 --stacktrace
+        run: ./gradlew testDebugUnitTest --tests 'com.phoneuse.agent.ToolSpecsPinTest' --tests 'com.phoneuse.agent.ToolExecutorTest.directionalSwipeWorksOnGamesAndCanvasScreens' --tests 'com.phoneuse.agent.ToolExecutorTest.directionalSwipeRejectsImpossibleEndpoints' --tests 'com.phoneuse.app.AgentEventReducerTest' --no-daemon --max-workers=1 --stacktrace
 
       - name: Publish test failure details
         if: failure()

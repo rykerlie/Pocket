@@ -259,6 +259,7 @@ fun DockContent(
             }
             if (card == null) {
                 StatusHeader(state.phase, onStop)
+                LiveUpdateBox(state.liveText)
                 LogLines(state)
                 input(tr("Add instruction…", "지시 추가…"), false)
                 Row(
@@ -332,6 +333,43 @@ private fun StatusDot(live: Boolean) {
     Box(Modifier.size(19.dp), contentAlignment = Alignment.Center) {
         Box(Modifier.size(19.dp).clip(CircleShape).background(Halo.copy(alpha = halo)))
         Box(Modifier.size(9.dp).clip(CircleShape).background(pu.text))
+    }
+}
+
+@Composable
+private fun LiveUpdateBox(text: String) {
+    if (text.isBlank()) return
+    var expanded by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(pu.liveBg)
+            .border(1.dp, pu.liveBorder, shape)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        Text(
+            tr("Live update", "실시간 진행") + if (expanded) "  ⌄" else "  ›",
+            Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClickLabel = if (expanded) tr("Collapse update", "진행 접기") else tr("Expand update", "진행 펼치기")) { expanded = !expanded },
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = pu.liveText,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text,
+            Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClickLabel = if (expanded) tr("Collapse update", "진행 접기") else tr("Expand update", "진행 펼치기")) { expanded = !expanded },
+            fontSize = 12.5.sp,
+            lineHeight = 17.sp,
+            color = pu.text2,
+            maxLines = if (expanded) 8 else 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

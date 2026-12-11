@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -503,52 +505,56 @@ private fun StepLines(steps: List<StepLog>, modifier: Modifier = Modifier) {
     }
 }
 
-/** The in-progress answer: the blue "작업 중" row (once there are steps), streamed text, then "생각 중…". */
+/** Streamed assistant updates and action progress, kept inside a bounded, expandable card. */
 @Composable
 private fun LiveAnswer(streaming: String, steps: List<StepLog>, searches: Int) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (steps.isNotEmpty()) LiveStepsRow(steps)
-        if (searches > 0) SearchLine(searches)
-        if (streaming.isNotBlank()) MarkdownText(Markdown.withoutOpenLink(streaming), Modifier.fillMaxWidth(), color = pu.text2)
-        ThinkingDots()
-    }
-}
-
-@Composable
-private fun LiveStepsRow(steps: List<StepLog>) {
-    var open by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(true) }
+    val hasDetails = streaming.isNotBlank() || steps.isNotEmpty() || searches > 0
     val shape = RoundedCornerShape(14.dp)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(pu.liveBg)
-            .border(1.dp, pu.liveBorder, shape),
-    ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(40.dp)
-                .clickable(onClickLabel = if (open) tr("Collapse steps", "단계 접기") else tr("Expand steps", "단계 펼치기")) { open = !open }
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AgentDot()
-            Spacer(Modifier.width(10.dp))
-            Text(
-                tr("Working · ${steps.last().text}", "작업 중 · ${steps.last().text}"),
-                modifier = Modifier.weight(1f),
-                fontSize = 13.5.sp,
-                color = pu.liveText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(tr("${steps.size} step${if (steps.size == 1) "" else "s"}", "${steps.size}단계"), style = MonoStyle, fontSize = 12.5.sp, color = pu.liveText.copy(alpha = 0.8f))
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (hasDetails) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(pu.liveBg)
+                    .border(1.dp, pu.liveBorder, shape),
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(42.dp)
+                        .clickable(onClickLabel = if (open) tr("Collapse live update", "실시간 진행 접기") else tr("Expand live update", "실시간 진행 펼치기")) { open = !open }
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AgentDot()
+                    Spacer(Modifier.width(10.dp))
+                    val title = steps.lastOrNull()?.text?.let { tr("Working · $it", "작업 중 · $it") }
+                        ?: if (searches > 0) tr("Searching", "검색 중")
+                        else tr("Live update", "실시간 진행")
+                    Text(title, Modifier.weight(1f), fontSize = 13.5.sp, color = pu.liveText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.width(8.dp))
+                    if (steps.isNotEmpty()) Text("${steps.size}", style = MonoStyle, fontSize = 12.5.sp, color = pu.liveText.copy(alpha = 0.8f))
+                    Text(if (open) "⌄" else "›", Modifier.padding(start = 8.dp), fontSize = 16.sp, color = pu.liveText)
+                }
+                AnimatedVisibility(open, enter = expandVertically(), exit = shrinkVertically()) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 240.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (searches > 0) SearchLine(searches)
+                        if (streaming.isNotBlank()) MarkdownText(Markdown.withoutOpenLink(streaming), Modifier.fillMaxWidth(), color = pu.text2)
+                        if (steps.isNotEmpty()) StepLines(steps)
+                    }
+                }
+            }
         }
-        AnimatedVisibility(open, enter = expandVertically(), exit = shrinkVertically()) {
-            StepLines(steps, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp))
-        }
+        ThinkingDots()
     }
 }
 
