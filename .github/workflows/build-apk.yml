@@ -40,7 +40,10 @@ jobs:
           chmod 600 "$HOME/.android/debug.keystore"
 
       - name: Test screen-control-off guard
-        run: ./gradlew testDebugUnitTest --tests 'com.phoneuse.agent.ToolSpecsPinTest' --tests 'com.phoneuse.agent.ToolExecutorTest.directionalSwipeWorksOnGamesAndCanvasScreens' --tests 'com.phoneuse.agent.ToolExecutorTest.directionalSwipeRejectsImpossibleEndpoints' --tests 'com.phoneuse.app.AgentEventReducerTest' --no-daemon --max-workers=1 --stacktrace
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew testDebugUnitTest --tests 'com.phoneuse.agent.ToolSpecsPinTest' --tests 'com.phoneuse.agent.ToolExecutorTest.directionalSwipeWorksOnGamesAndCanvasScreens' --tests 'com.phoneuse.agent.ToolExecutorTest.directionalSwipeRejectsImpossibleEndpoints' --tests 'com.phoneuse.app.AgentEventReducerTest' --no-daemon --max-workers=1 --stacktrace 2>&1 | tee /tmp/pocket-test.log
 
       - name: Publish test failure details
         if: failure()
@@ -49,7 +52,10 @@ jobs:
           shopt -s nullglob
           reports=(app/build/test-results/testDebugUnitTest/*.xml)
           if ((${#reports[@]} == 0)); then
-            echo 'No JUnit XML report was produced; failure occurred during compilation or test setup.'
+            echo 'No JUnit XML report was produced; Gradle output follows.'
+            if [[ -f /tmp/pocket-test.log ]]; then
+              tail -n 100 /tmp/pocket-test.log | sed 's/^/::error title=Gradle test setup::/'
+            fi
             exit 0
           fi
           for report in "${reports[@]}"; do
