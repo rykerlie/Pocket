@@ -30,6 +30,7 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlin.coroutines.resume
 import kotlin.math.hypot
+import kotlin.math.abs
 
 data class ToolResult(
     val output: String,
@@ -1120,6 +1121,41 @@ class ToolExecutor(
         return ToolResult(prefix, visible, image, null)
     }
 
+    /** Generic pixel-change check. This intentionally detects change, not semantic object classes. */
+    private fun imageRegionChanged(before: ByteArray?, after: ByteArray?, region: Bounds, width: Int, height: Int): Boolean {
+        if (before == null || after == null) return false
+        val a = BitmapFactory.decodeByteArray(before, 0, before.size) ?: return false
+        val b = BitmapFactory.decodeByteArray(after, 0, after.size) ?: run { a.recycle(); return false }
+        try {
+            if (a.width != b.width || a.height != b.height) return true
+            val left = (region.left.toLong() * a.width / width).toInt().coerceIn(0, a.width - 1)
+            val right = (region.right.toLong() * a.width / width).toInt().coerceIn(left + 1, a.width)
+            val top = (region.top.toLong() * a.height / height).toInt().coerceIn(0, a.height - 1)
+            val bottom = (region.bottom.toLong() * a.height / height).toInt().coerceIn(top + 1, a.height)
+            var changed = 0
+            var checked = 0
+            val stepX = ((right - left) / 48).coerceAtLeast(1)
+            val stepY = ((bottom - top) / 48).coerceAtLeast(1)
+            var y = top
+            while (y < bottom) {
+                var x = left
+                while (x < right) {
+                    val ca = a.getPixel(x, y); val cb = b.getPixel(x, y)
+                    val delta = abs(android.graphics.Color.red(ca)-android.graphics.Color.red(cb)) +
+                        abs(android.graphics.Color.green(ca)-android.graphics.Color.green(cb)) +
+                        abs(android.graphics.Color.blue(ca)-android.graphics.Color.blue(cb))
+                    if (delta > 48) changed++
+                    checked++
+                    x += stepX
+                }
+                y += stepY
+            }
+            return checked > 0 && changed.toDouble() / checked >= 0.06
+        } finally {
+            a.recycle(); b.recycle()
+        }
+    }
+
     private suspend fun tapAndVerify(args: JsonObject): ToolResult {
         if (!screenshots) return error("tap_and_verify needs screenshots enabled in Settings")
         val target = args["target"] as? JsonObject ?: throw ArgException("target must be an object with x/y or bbox")
@@ -1144,8 +1180,6 @@ class ToolExecutor(
             x to y
         }
         val region = bbox ?: Bounds(point.first-24, point.second-24, point.first+25, point.second+25).clippedTo(screen.displayWidth, screen.displayHeight)
-        val beforeObjects = beforeScreen.elements.values.filter { it.bounds.intersects(region) }.map { it.className to it.bounds }
-        val beforeOcrInRegion = beforeOcr.filter { it.bounds.intersects(region) }
         if (allowed("tap_and_verify", pointTarget(point.first, point.second, screen).index, screen, args, point) == Gate.DENIED) return cancelled()
         val offsets = listOf(0 to 0, 8 to 0, -8 to 0, 0 to 8, 0 to -8, 8 to 8, -8 to 8, 8 to -8, -8 to -8, 16 to 0, -16 to 0)
         var attempts = 0
@@ -1173,10 +1207,8 @@ class ToolExecutor(
             afterOcrFinal = if (afterOcrComputed) afterImage?.let { recognizeText(it, afterScreen) }.orEmpty() else emptyList()
             val afterTextsNow = (afterScreen.fullLabels.values.filter { it.isNotBlank() } + afterOcrFinal.map { it.text }).distinct()
             success = when {
-                expected == "screen_changed" -> !beforeImage.contentEquals(afterImage)
-                expected == "object_disappeared" -> (beforeObjects.isNotEmpty() || beforeOcrInRegion.isNotEmpty()) &&
-                    afterScreen.elements.values.none { it.bounds.intersects(region) && beforeObjects.any { old -> old.first == it.className } } &&
-                    afterOcrFinal.none { it.bounds.intersects(region) && beforeOcrInRegion.any { old -> old.text.equals(it.text, ignoreCase = true) } }
+                expected == "screen_changed" -> imageRegionChanged(beforeImage, afterImage, Bounds(0, 0, screen.displayWidth, screen.displayHeight), screen.displayWidth, screen.displayHeight)
+                expected == "object_disappeared" -> imageRegionChanged(beforeImage, afterImage, region, screen.displayWidth, screen.displayHeight)
                 expected == "text_decreased" -> afterTextsNow.sumOf { it.count { c -> !c.isWhitespace() } } < beforeTexts.sumOf { it.count { c -> !c.isWhitespace() } }
                 expected.startsWith("new_text_appeared:") -> expected.substringAfter(':').trim().let { it.isNotEmpty() && afterTextsNow.any { t -> t.contains(it, ignoreCase = true) && beforeTexts.none { old -> old.contains(it, ignoreCase = true) } } }
                 else -> false

@@ -53,7 +53,7 @@ internal object ScreenToolSpecs {
         ),
         ToolSpec(
             "tap_and_verify",
-            "Tap a point (x/y in display pixels) or bbox (normalized 0–1), compare screenshot and generic OCR/accessibility text before/after, and retry with small offsets up to retry times. expect: screen_changed, object_disappeared, text_decreased, or new_text_appeared:<text>. Reports success, attempts and before_texts/after_texts; caller determines meaning. Object disappearance is verified from generic visible UI/OCR regions, not domain-specific object classes.",
+            "Tap a point (x/y in display pixels) or bbox (normalized 0–1), compare screenshot and generic OCR/accessibility text before/after, and retry with small offsets up to retry times. expect: screen_changed, object_disappeared, text_decreased, or new_text_appeared:<text>. Reports success, attempts and before_texts/after_texts; caller determines meaning. For object_disappeared, success means a generic pixel change in the target region, not semantic object recognition; caller interprets the difference.",
             schema(required = listOf("target", "expect"), props = mapOf(
                 "target" to obj("x" to coordX, "y" to coordY, "bbox" to arr(prop("number", "Normalized coordinate from 0 to 1."), "Normalized [x1,y1,x2,y2] bounds.")),
                 "expect" to prop("string", "screen_changed | object_disappeared | text_decreased | new_text_appeared:<text>"),
