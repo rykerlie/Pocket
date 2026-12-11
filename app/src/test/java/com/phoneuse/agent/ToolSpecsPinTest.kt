@@ -125,7 +125,7 @@ class ToolSpecsPinTest {
             "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "list_apps",
             "screenshot", "wait", "batch", "delegate", "get_screen",
             "list_dir", "search_files", "file_info", "mkdir", "move_file", "move_files", "copy_file", "rename_file", "trash_files",
-            "ask_user", "hand_to_user", "open_route", "show_card", "finish", "update_plan",
+            "ask_user", "hand_to_user", "open_route", "show_card", "finish", "update_plan", "web_search", "read_document",
         )
         val FULL_NAMES = listOf(
             "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "list_apps",
@@ -139,7 +139,7 @@ class ToolSpecsPinTest {
             "notifications_recent", "dismiss_notifications", "sms_search", "send_sms",
             "update_plan",
             "flashlight", "set_volume", "media_control", "device_status", "recent_calls", "add_contact",
-            "mcp__notion__search",
+            "web_search", "read_document", "mcp__notion__search",
         )
         const val BARE_HASH = "fb0622c7fc37c0ae14fe1c126ca8c622bd1c70c6f47f642f9a7414819c46322d"
         const val FULL_HASH = "72215cea19dc914720c95eb6c01603ce2e79453ac5a1883908b47c723bef70d4"
