@@ -464,13 +464,36 @@ class ToolExecutor(
             "swipe" -> {
                 need(screenOrNull)
                 val duration = (args.int("duration_ms") ?: DEFAULT_SWIPE_MS).toLong()
-                val x1 = args.requireInt("x1")
-                val y1 = args.requireInt("y1")
-                val x2 = args.requireInt("x2")
-                val y2 = args.requireInt("y2")
-                // A swipe that barely moves lands as a tap and is judged like one; a real swipe may be a slider
-                // ("밀어서 결제"), so its start element and container are judged, never the text around it.
                 val now = liveScreen(live)
+                val x1: Int
+                val y1: Int
+                val x2: Int
+                val y2: Int
+                if (args["direction"] != null) {
+                    if (args["x1"] != null || args["y1"] != null || args["x2"] != null || args["y2"] != null) {
+                        throw ArgException("use either direction or x1/y1/x2/y2, not both")
+                    }
+                    val direction = args.requireStr("direction")
+                    if (direction !in DIRECTIONS) throw ArgException("direction must be one of $DIRECTIONS")
+                    if ((args["x"] == null) != (args["y"] == null)) throw ArgException("directional swipe needs both x and y, or neither")
+                    val startX = args.int("x") ?: now.displayWidth / 2
+                    val startY = args.int("y") ?: now.displayHeight / 2
+                    val distance = args.int("distance_px") ?: (minOf(now.displayWidth, now.displayHeight) / 3).coerceAtLeast(1)
+                    if (distance <= 0) throw ArgException("distance_px must be positive")
+                    val endX = when (direction) { "left" -> startX - distance; "right" -> startX + distance; else -> startX }
+                    val endY = when (direction) { "up" -> startY - distance; "down" -> startY + distance; else -> startY }
+                    if (startX !in 0..now.displayWidth || endX !in 0..now.displayWidth ||
+                        startY !in 0..now.displayHeight || endY !in 0..now.displayHeight
+                    ) throw ArgException("directional swipe goes outside the screen; choose a shorter distance or move its start point")
+                    x1 = startX; y1 = startY; x2 = endX; y2 = endY
+                } else {
+                    x1 = args.requireInt("x1")
+                    y1 = args.requireInt("y1")
+                    x2 = args.requireInt("x2")
+                    y2 = args.requireInt("y2")
+                }
+                // A swipe that barely moves lands as a tap and is judged like one; a real swipe may be a slider,
+                // so its start element and container are judged, never the text around it.
                 val asTap = hypot((x2 - x1).toDouble(), (y2 - y1).toDouble()) < TAP_SLOP_PX
                 if (allowed(tool, pointTarget(x1, y1, now).index, now, args, x1 to y1, swipe = !asTap) == Gate.DENIED) return null
                 if (!device.swipe(x1, y1, x2, y2, duration)) throw StepFail("$tool failed")

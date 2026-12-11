@@ -16,7 +16,7 @@ private val index = prop("integer", "Element number shown as [n] on the screen."
 private val coordX = prop("integer", "X pixel coordinate.")
 private val coordY = prop("integer", "Y pixel coordinate.")
 
-private val direction = enumProp("Scroll direction.", listOf("up", "down", "left", "right"))
+private val direction = enumProp("Direction of movement.", listOf("up", "down", "left", "right"))
 
 private val batchActions = buildJsonObject {
     put("type", "array")
@@ -81,13 +81,18 @@ internal object ScreenToolSpecs {
         ),
         ToolSpec(
             "swipe",
-            "Swipe between two points. Start away from the screen edges: an edge start is the system back/home " +
-                "gesture, so starts near an edge are moved inward. Prefer scroll for lists.",
+            "Swipe between two points, or swipe a game/canvas in a direction. For a directional swipe use direction " +
+                "(up/down/left/right), optionally x/y for the start point and distance_px; defaults to the screen center " +
+                "and one third of the shorter screen side. Otherwise provide all x1/y1/x2/y2 coordinates. Start away " +
+                "from screen edges to avoid system back/home gestures. Prefer scroll for lists.",
             schema(
-                required = listOf("x1", "y1", "x2", "y2"),
                 props = mapOf(
                     "x1" to coordX, "y1" to coordY,
                     "x2" to coordX, "y2" to coordY,
+                    "direction" to direction,
+                    "x" to prop("integer", "Optional starting X for a directional swipe; defaults to screen center."),
+                    "y" to prop("integer", "Optional starting Y for a directional swipe; defaults to screen center."),
+                    "distance_px" to prop("integer", "Directional swipe length in pixels (default one third of the shorter screen side)."),
                     "duration_ms" to prop("integer", "Swipe duration in milliseconds (default 300)."),
                 ) + RiskJudge.PROPS,
             ),

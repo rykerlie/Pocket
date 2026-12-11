@@ -602,6 +602,23 @@ class ToolExecutorTest {
         assertEquals(2, gate.confirms.size)
     }
 
+    @Test fun directionalSwipeWorksOnGamesAndCanvasScreens() = runTest {
+        val (dev, _, ex) = setup()
+        val screen = screenOf(base)
+        val up = ex.execute(call("swipe", """{"direction":"up"}"""), screen)
+        assertTrue(up.output, up.output.startsWith("OK"))
+        val left = ex.execute(call("swipe", """{"direction":"left","x":400,"y":1000,"distance_px":250,"duration_ms":500}"""), screen)
+        assertTrue(left.output, left.output.startsWith("OK"))
+        assertEquals(listOf("swipe(540,1200,540,840,300)", "swipe(400,1000,150,1000,500)"), dev.calls.filter { it.startsWith("swipe") })
+    }
+
+    @Test fun directionalSwipeRejectsImpossibleEndpoints() = runTest {
+        val (dev, _, ex) = setup()
+        val result = ex.execute(call("swipe", """{"direction":"up","y":10,"distance_px":100}"""), screenOf(base))
+        assertTrue(result.output, result.output.contains("needs both x and y"))
+        assertTrue(dev.calls.none { it.startsWith("swipe") })
+    }
+
     @Test fun pinchZoomsInOrOutAroundThePoint() = runTest {
         val (dev, gate, ex) = setup()
         assertTrue(ex.execute(call("pinch", """{"x":540,"y":900,"zoom":"in"}"""), screenOf(base)).output.startsWith("OK"))
