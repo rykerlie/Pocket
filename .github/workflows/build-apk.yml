@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -73,13 +73,27 @@ jobs:
           CERT="$(printf '%s\n' "$VERIFY_OUTPUT" | sed -nE 's/.*certificate SHA-256 digest:[[:space:]]*([[:xdigit:]:]+).*/\1/p' | head -n1 | tr '[:upper:]' '[:lower:]' | tr -d ':')"
           DIAGNOSTIC="$(printf '%s' "$VERIFY_OUTPUT" | tr '\n' ' ' | cut -c1-500)"
           echo "::notice title=APK checks::versionName=$VERSION; signer SHA-256=$CERT; $DIAGNOSTIC"
-          test "$VERSION" = '0.0.12'
+          test "$VERSION" = '0.0.13'
           test "$CERT" = '51976ef1e91f699cf39639ace8bbe9e9757fdc4e04139c5ebe28bc469f54f70d'
 
-      - name: Upload APK
+      - name: Publish direct APK download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          APK='app/build/outputs/apk/debug/app-debug.apk'
+          RELEASE_APK='OpenPhoneUse-v0.0.13.apk'
+          cp "$APK" "$RELEASE_APK"
+          gh release create v0.0.13 "$RELEASE_APK" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title 'OpenPhoneUse 0.0.13' \
+            --notes 'Pocket 0.0.13: safer screen-capture gating, directional game swipes, and bounded live progress in chat and screen takeover.'
+
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OpenPhoneUse-Tavily-v0.0.12
+          name: OpenPhoneUse-v0.0.13
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7

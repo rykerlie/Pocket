@@ -4,6 +4,12 @@ All notable changes to OpenPhoneUse are listed here, newest first. The format fo
 
 ## [Unreleased]
 
+## [0.0.13] - 2026-12-10
+
+- When screen capture is disabled, the agent no longer receives `get_screen` or `screenshot` tools, and calls to either are rejected before screen access.
+- Games and canvas-like apps support directional swipes (`up`, `down`, `left`, `right`) with a configurable start point and distance.
+- Live assistant updates and action steps appear in bounded, expandable panels in chat and screen takeover.
+
 ## [0.0.10] - 2026-12-03
 
 - The in-app microphone waits 6 seconds for your first word and through a pause, instead of stopping after a second or two. What you say before and after a pause becomes one message. Choose 3, 6 or 10 seconds under **Settings → Display and voice → Dictation wait time**. **Done** and **Cancel** end the wait at once. Where your words are sent without a tap (the voice sheet for the assistant, the tabletop voice button), the wait covers only the time before your first word, and the request goes out as soon as it did before. One tap keeps the microphone open for a minute at most. (#25)
