@@ -22,7 +22,7 @@ private val batchActions = buildJsonObject {
     put("type", "array")
     put(
         "description",
-        "Steps run in order. Allowed tools: tap, long_press, type_text, scroll, swipe, pinch, rotate, two_finger_swipe, press_key, " +
+        "Steps run in order. Allowed tools: tap, long_press, type_text, scroll, swipe, drag, spread_tap, pinch, zoom_in, zoom_out, rotate, two_finger_swipe, press_key, " +
             "open_app, open_uri, wait. Use rotate or two_finger_swipe only as the first step, with coordinates and no args.target. " +
             "A step that names an element uses args.index (on the screen you saw) or " +
             "args.target, the element's visible label (button text, tab name, field hint). target works on screens " +
@@ -96,6 +96,35 @@ internal object ScreenToolSpecs {
                     "duration_ms" to prop("integer", "Swipe duration in milliseconds (default 300)."),
                 ) + RiskJudge.PROPS,
             ),
+        ),
+        ToolSpec(
+            "drag",
+            "Drag once along a continuous path of points in order. count is ignored; this always performs one touch down, move along the path, then lift.",
+            schema(required = listOf("points"), props = mapOf(
+                "points" to arr(obj("x" to coordX, "y" to coordY, required = listOf("x", "y")), "Ordered path waypoints."),
+                "count" to prop("integer", "Ignored; drag always happens once."),
+                "duration_ms" to prop("integer", "Gesture duration in milliseconds (default 500)."),
+            ) + RiskJudge.PROPS),
+        ),
+        ToolSpec(
+            "spread_tap",
+            "Tap along a polyline. With count, distribute that many taps evenly across its full length; without count, tap each waypoint once. delay_ms separates taps. Reports valid/invalid tap counts when verify is true.",
+            schema(required = listOf("points"), props = mapOf(
+                "points" to arr(obj("x" to coordX, "y" to coordY, required = listOf("x", "y")), "Ordered path waypoints."),
+                "count" to prop("integer", "Optional total number of taps distributed evenly along the full path."),
+                "delay_ms" to prop("integer", "Milliseconds between taps (default 100)."),
+                "verify" to prop("boolean", "Report counts of successful and failed tap dispatches."),
+            ) + RiskJudge.PROPS),
+        ),
+        ToolSpec(
+            "zoom_in",
+            "Zoom in with two fingers moving apart in opposite directions, centered at x,y.",
+            schema(required = listOf("x", "y"), props = mapOf("x" to coordX, "y" to coordY) + RiskJudge.PROPS),
+        ),
+        ToolSpec(
+            "zoom_out",
+            "Zoom out with two fingers moving toward the middle from opposite directions, centered at x,y.",
+            schema(required = listOf("x", "y"), props = mapOf("x" to coordX, "y" to coordY) + RiskJudge.PROPS),
         ),
         ToolSpec(
             "pinch",

@@ -63,6 +63,14 @@ class FakeDeviceController(snapshots: List<ScreenSnapshot> = emptyList()) : Devi
         return !failAll
     }
 
+    val dragPaths = mutableListOf<List<Pair<Int, Int>>>()
+
+    override suspend fun dragPath(points: List<Pair<Int, Int>>, durationMs: Long): Boolean {
+        record("dragPath(${points.size},$durationMs)")
+        dragPaths += points
+        return !failAll
+    }
+
     override suspend fun pinch(x: Int, y: Int, zoomIn: Boolean, durationMs: Long): Boolean {
         record("pinch($x,$y,${if (zoomIn) "in" else "out"})")
         return true

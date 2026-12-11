@@ -317,6 +317,19 @@ class AccessibilityDeviceController(
         return passThrough(g.x1, g.y1) { dispatch(line(g.x1, g.y1, g.x2, g.y2, durationMs), durationMs) }
     }
 
+    override suspend fun dragPath(points: List<Pair<Int, Int>>, durationMs: Long): Boolean {
+        if (points.size < 2) return false
+        val path = Path().apply {
+            moveTo(points.first().first.toFloat(), points.first().second.toFloat())
+            points.drop(1).forEach { (x, y) -> lineTo(x.toFloat(), y.toFloat()) }
+        }
+        val ms = durationMs.coerceIn(MIN_GESTURE_MS, MAX_GESTURE_MS)
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, ms)).build()
+        overlay?.showTouch(points.first().first, points.first().second, points.last().first, points.last().second)
+        return passThrough(points.first().first, points.first().second) { dispatch(gesture, ms) }
+    }
+
     override suspend fun pinch(x: Int, y: Int, zoomIn: Boolean, durationMs: Long): Boolean {
         val e = edges(service())
         val (a, b) = EdgeGuard.pinch(x, y, zoomIn, e.width, e.height, e.side, e.top, e.bottom)

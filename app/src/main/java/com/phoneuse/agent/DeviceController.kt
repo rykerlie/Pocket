@@ -43,6 +43,8 @@ interface DeviceController {
      */
     suspend fun click(node: UiNode, long: Boolean = false): Boolean = false
     suspend fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long = 300): Boolean
+    /** One continuous touch along the supplied display-coordinate polyline. */
+    suspend fun dragPath(points: List<Pair<Int, Int>>, durationMs: Long = 500): Boolean = false
 
     /** Two fingers around (x, y): spreading apart when [zoomIn] (a map or photo grows), closing in otherwise. */
     suspend fun pinch(x: Int, y: Int, zoomIn: Boolean, durationMs: Long = 400): Boolean = false

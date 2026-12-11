@@ -413,6 +413,7 @@ class ToolExecutor(
         live: CompressedScreen? = null,
     ): String? {
         actedOn = null
+        var verificationCounts: String? = null
         when (tool) {
             "tap", "long_press" -> {
                 val seen = need(screenOrNull)
@@ -460,6 +461,39 @@ class ToolExecutor(
                     element(liveIndex(asked, seen, now), now)
                 }
                 if (!device.scroll(node, direction)) throw StepFail("$tool failed")
+            }
+            "drag" -> {
+                val seen = need(screenOrNull)
+                val now = liveScreen(live)
+                val points = parsePoints(args, now)
+                points.forEach { (x, y) ->
+                    if (allowed(tool, pointTarget(x, y, now).index, now, args, x to y, swipe = true) == Gate.DENIED) return null
+                }
+                if (!device.dragPath(points, (args.int("duration_ms") ?: 500).toLong())) throw StepFail("$tool failed")
+            }
+            "spread_tap" -> {
+                val seen = need(screenOrNull)
+                val now = liveScreen(live)
+                val waypoints = parsePoints(args, now)
+                val count = args.int("count")?.also { if (it < 1 || it > 500) throw ArgException("count must be between 1 and 500") }
+                val taps = if (count == null) waypoints else distribute(waypoints, count)
+                val delayMs = (args.int("delay_ms") ?: 100).also { if (it < 0 || it > 10_000) throw ArgException("delay_ms must be between 0 and 10000") }
+                var valid = 0
+                var invalid = 0
+                taps.forEachIndexed { i, (x, y) ->
+                    if (allowed(tool, pointTarget(x, y, now).index, now, args, x to y) == Gate.DENIED) return null
+                    if (device.tap(x, y)) valid++ else invalid++
+                    if (i < taps.lastIndex && delayMs > 0) delay(delayMs.toLong())
+                }
+                if (args.bool("verify") == true) verificationCounts = "valid taps: $valid, invalid taps: $invalid"
+            }
+            "zoom_in", "zoom_out" -> {
+                need(screenOrNull)
+                val now = liveScreen(live)
+                val x = args.requireInt("x"); val y = args.requireInt("y")
+                if (x !in 0..now.displayWidth || y !in 0..now.displayHeight) throw ArgException("zoom center outside visible screen")
+                if (allowed(tool, pointTarget(x, y, now).index, now, args, x to y, swipe = true) == Gate.DENIED) return null
+                if (!device.pinch(x, y, tool == "zoom_in")) throw StepFail("$tool failed")
             }
             "swipe" -> {
                 need(screenOrNull)
@@ -522,7 +556,35 @@ class ToolExecutor(
             "wait" -> delay(args.requireInt("ms").coerceIn(0, MAX_WAIT_MS).toLong())
             else -> throw StepFail("unknown tool $tool")
         }
-        return "OK"
+        return verificationCounts?.let { "OK\n$it" } ?: "OK"
+    }
+
+    private fun parsePoints(args: JsonObject, screen: CompressedScreen): List<Pair<Int, Int>> {
+        val raw = args["points"] as? JsonArray ?: throw ArgException("points must be an array")
+        val points = raw.map { item ->
+            val point = item as? JsonObject ?: throw ArgException("each point must contain x and y")
+            val x = point["x"]?.toString()?.trim('"')?.toIntOrNull() ?: throw ArgException("point x must be an integer")
+            val y = point["y"]?.toString()?.trim('"')?.toIntOrNull() ?: throw ArgException("point y must be an integer")
+            if (x !in 0..screen.displayWidth || y !in 0..screen.displayHeight) throw ArgException("point outside visible screen")
+            x to y
+        }
+        if (points.size < 2) throw ArgException("points must contain at least two waypoints")
+        return points
+    }
+
+    private fun distribute(points: List<Pair<Int, Int>>, count: Int): List<Pair<Int, Int>> {
+        val lengths = points.zipWithNext { a, b -> hypot((b.first-a.first).toDouble(), (b.second-a.second).toDouble()) }
+        val total = lengths.sum()
+        if (total == 0.0) return List(count) { points.first() }
+        return (0 until count).map { i ->
+            val distance = if (count == 1) total / 2 else total * i / (count - 1)
+            var remaining = distance
+            var segment = 0
+            while (segment < lengths.lastIndex && remaining > lengths[segment]) { remaining -= lengths[segment]; segment++ }
+            val fraction = if (lengths[segment] == 0.0) 0.0 else (remaining / lengths[segment]).coerceIn(0.0, 1.0)
+            val a = points[segment]; val b = points[segment + 1]
+            ( (a.first + (b.first-a.first)*fraction).toInt() to (a.second + (b.second-a.second)*fraction).toInt() )
+        }
     }
 
     private fun checkGestureTarget(args: JsonObject?) {
@@ -1310,11 +1372,11 @@ class ToolExecutor(
         )
         private const val STALE = "the screen changed since you read it, so element numbers are stale; choose again on the screen below."
         private val TWO_FINGER_TOOLS = setOf("rotate", "two_finger_swipe")
-        private val COORDINATE_GESTURES = setOf("swipe", "pinch") + TWO_FINGER_TOOLS
+        private val COORDINATE_GESTURES = setOf("swipe", "pinch", "zoom_in", "zoom_out", "drag", "spread_tap") + TWO_FINGER_TOOLS
         private val SCREEN_TOOLS = setOf("tap", "long_press", "type_text", "scroll", "batch") + COORDINATE_GESTURES
         /** Tools that act on or read the phone screen; their results carry deviceTool=true. */
         val DEVICE_TOOLS: Set<String> = setOf(
-            "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "batch",
+            "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "zoom_in", "zoom_out", "drag", "spread_tap", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "batch",
             "get_screen", "screenshot", "wait", "open_route",
         )
         /** Screen capture is disabled in the Text-only mode, so model tool calls cannot request a fresh screen. */
@@ -1344,7 +1406,7 @@ class ToolExecutor(
         private fun squash(t: String) = t.lowercase().replace(Regex("\\s+"), "")
 
         private val BATCH_TOOLS = setOf(
-            "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "wait",
+            "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "zoom_in", "zoom_out", "drag", "spread_tap", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "wait",
         )
     }
 }
