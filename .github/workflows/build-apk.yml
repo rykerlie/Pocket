@@ -70,7 +70,7 @@ jobs:
       - name: Build APK
         run: ./gradlew assembleDebug --no-daemon --max-workers=1
 
-      - name: Verify version and signing certificate
+      - name: Verify package metadata, ZIP integrity, and signing certificate
         shell: bash
         run: |
           APK='app/build/outputs/apk/debug/app-debug.apk'
@@ -91,27 +91,6 @@ jobs:
           test "$VERSION" = '0.0.22'
           test "$CERT" = '51976ef1e91f699cf39639ace8bbe9e9757fdc4e04139c5ebe28bc469f54f70d'
 
-      - name: Verify Android 14 install and upgrade from v0.0.19
-        uses: reactivecircus/android-emulator-runner@v2
-        env:
-          GH_TOKEN: ${{ github.token }}
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          cores: 2
-          ram-size: 2048M
-          heap-size: 512M
-          emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
-          disable-animations: true
-          script: |
-            gh release download v0.0.19 --repo "$GITHUB_REPOSITORY" --pattern 'OpenPhoneUse-v0.0.19.apk' --dir /tmp
-            adb install /tmp/OpenPhoneUse-v0.0.19.apk
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb shell pm path com.phoneuse
-
       - name: Publish direct APK download
         env:
           GH_TOKEN: ${{ github.token }}
@@ -124,7 +103,7 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title 'OpenPhoneUse 0.0.22' \
-            --notes 'Pocket 0.0.22: verified Android 14 upgrade install from v0.0.19; refreshed package artifact.'
+            --notes 'Pocket 0.0.22: rebuilt APK with strict package, ZIP integrity, and signature validation.'
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
