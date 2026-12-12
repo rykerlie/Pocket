@@ -7,7 +7,7 @@ import org.junit.Test
 
 class DeveloperDiagnosticsTest {
     @Test fun followLatestOnlyWhenReaderIsAtTheTail() {
-        assertEquals(true, followsLatest(scrollValue = 960, maxScroll = 1_000))
+        assertEquals(true, followsLatest(scrollValue = 970, maxScroll = 1_000))
         assertEquals(false, followsLatest(scrollValue = 600, maxScroll = 1_000))
     }
 
