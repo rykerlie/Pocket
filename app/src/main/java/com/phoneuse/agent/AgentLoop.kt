@@ -397,6 +397,10 @@ class AgentLoop(
                 }
                 if (call.name in WORK_TOOLS) worked = true
                 // finish is reported once, by the Finished event below; a card shows itself.
+                // UI-only developer trace of the exact structured action the model asked the app to perform.
+                // This callback is gated by the user's developer-diagnostics setting in AgentRunner and is never
+                // written into conversation history or fed back to the model.
+                onDebug?.invoke("AI → app tool call: ${call.name} ${call.argumentsJson}")
                 val description = describe(call, current)
                 val tipDescription = if (Lang.korean) description else describe(call, current, korean = true)
                 if (call.name !in QUIET_TOOLS) emit(AgentEvent.Acting(description))
@@ -520,6 +524,7 @@ class AgentLoop(
         return helper.run(
             task, doneWhen, steps,
             onAction = { c, screen ->
+                onDebug?.invoke("AI → app helper tool call: ${c.name} ${c.argumentsJson}")
                 onDebug?.invoke("Helper tool call → ${c.name} started")
                 emit(AgentEvent.Acting("⚡ " + describe(c, screen)))
             },

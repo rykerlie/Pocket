@@ -605,7 +605,10 @@ class AgentRunner(
                     }
                     is AgentEvent.Acting -> publishStep(st.runSteps, event.description)
                     // This text was also streamed as deltas; it is kept once, as a step.
-                    is AgentEvent.Log -> publishStep(st.runSteps, event.text)
+                    is AgentEvent.Log -> {
+                        if (developerDiagnostics) publishDiagnostic("AI → app text: ${event.text}")
+                        publishStep(st.runSteps, event.text)
+                    }
                     is AgentEvent.Card -> st.runCards += event.card
                     is AgentEvent.Remembered -> st.remembered += event.memory
                     is AgentEvent.Forgot -> st.forgotten += event.memory
@@ -620,6 +623,7 @@ class AgentRunner(
                     is AgentEvent.Usage ->
                         Log.i(TAG, "step=${event.step} in=${event.inputTokens} cached=${event.cachedTokens} out=${event.outputTokens} ms=${event.millis}")
                     is AgentEvent.Finished -> {
+                        if (developerDiagnostics) publishDiagnostic("AI → app final text: ${event.summary}")
                         finishing = true
                         st.reply = WebSearch.stripMarks(event.summary)
                         st.outcome = RunOutcome.FINISHED
