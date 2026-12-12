@@ -19,6 +19,13 @@ class AgentEventReducerTest {
         assertEquals(listOf("시작", "탭: 설정"), s.lines)
     }
 
+    @Test fun actingClearsNarrationBeforeToolAction() {
+        val withNarration = start.copy(liveText = "I found the control")
+        val acting = reduce(withNarration, AgentEvent.Acting("Tap: Save"))
+        assertEquals(AgentPhase.ACTING, acting.phase)
+        assertEquals("", acting.liveText)
+    }
+
     @Test fun logAddsLineKeepingPhase() {
         val s = reduce(start.copy(phase = AgentPhase.ACTING), AgentEvent.Log("hi"))
         assertEquals(AgentPhase.ACTING, s.phase)

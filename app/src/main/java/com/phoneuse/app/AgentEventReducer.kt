@@ -16,7 +16,8 @@ fun withLine(state: AgentUiState, line: String): AgentUiState =
 fun reduce(state: AgentUiState, event: AgentEvent): AgentUiState = when (event) {
     // A new model/tool cycle starts; keep prior user-facing streamed text visible during it.
     AgentEvent.Thinking -> state.copy(phase = AgentPhase.THINKING)
-    is AgentEvent.Acting -> withLine(state.copy(phase = AgentPhase.ACTING), event.description)
+    // Clear stale narration before a device action: it must not sit over the control being tapped.
+    is AgentEvent.Acting -> withLine(state.copy(phase = AgentPhase.ACTING, liveText = ""), event.description)
     is AgentEvent.Log -> withLine(state, event.text)
     is AgentEvent.Usage -> state
     is AgentEvent.Card -> state
