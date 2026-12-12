@@ -9,8 +9,15 @@ enum class MessageRole { USER, ASSISTANT }
 /** One action line the agent reported while producing an assistant message. */
 data class StepLog(val text: String)
 
+/** Source/type of a developer diagnostic, used to keep model output distinct from tool input/output. */
+enum class DiagnosticKind { AI_OUTPUT, TOOL_INPUT, TOOL_OUTPUT, METRICS }
+
 /** Developer-only diagnostic: a concise summary plus the exact app-visible payload when available. */
-data class DeveloperDiagnostic(val summary: String, val verbatim: String? = null)
+data class DeveloperDiagnostic(
+    val summary: String,
+    val verbatim: String? = null,
+    val kind: DiagnosticKind = DiagnosticKind.METRICS,
+)
 
 /** A memory as a reply shows it: its id (to open or undo it) and its text at the time. */
 @Serializable

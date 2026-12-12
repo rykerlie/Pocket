@@ -7,6 +7,7 @@ import com.phoneuse.i18n.Lang
 import com.phoneuse.cards.CardSpec
 import com.phoneuse.chat.ForgottenMemory
 import com.phoneuse.chat.MemoryRef
+import com.phoneuse.chat.DiagnosticKind
 import com.phoneuse.model.Citation
 import com.phoneuse.model.InputItem
 import com.phoneuse.model.ModelClient
@@ -81,7 +82,7 @@ sealed interface AgentEvent {
     data class DeviceTaskDone(val packageName: String, val actions: List<String>, val summary: String = "") : AgentEvent
     data class Usage(val step: Int, val inputTokens: Int, val outputTokens: Int, val millis: Long, val cachedTokens: Int = 0) : AgentEvent
     /** Developer-only tool payload trace; never added to model history. */
-    data class Trace(val summary: String, val verbatim: String) : AgentEvent
+    data class Trace(val summary: String, val verbatim: String, val kind: DiagnosticKind) : AgentEvent
     /** [stayInApp]: the model's finish said the result is the other app on screen (see ReturnPolicy). */
     data class Finished(val summary: String, val stayInApp: Boolean = false) : AgentEvent
     /** [code]: the model error's code, when a model call is what failed. */
@@ -387,6 +388,7 @@ class AgentLoop(
                 emit(AgentEvent.Trace(
                     summary = "AI tool call · ${call.name}",
                     verbatim = "AI TOOL CALL · ${call.name}\nArguments:\n${call.argumentsJson}",
+                    kind = DiagnosticKind.TOOL_INPUT,
                 ))
                 // Parallel calls exist so a plan update or data lookups can ride along with the action; any other
                 // screen action after the first is sent back unrun, since it was chosen on a screen that is gone.
@@ -394,7 +396,7 @@ class AgentLoop(
                 if (ended || runs.none { it === call }) {
                     input += call
                     val rejectedOutput = if (ended) AFTER_FINISH else ONE_ACTION
-                    emit(AgentEvent.Trace("Tool response · ${call.name} · not run", "TOOL RESPONSE · ${call.name}\n$rejectedOutput"))
+                    emit(AgentEvent.Trace("Tool response · ${call.name} · not run", "TOOL RESPONSE · ${call.name}\n$rejectedOutput", DiagnosticKind.TOOL_OUTPUT))
                     addOutput(InputItem.FunctionOutput(call.callId, rejectedOutput), null)
                     continue
                 }
@@ -415,7 +417,7 @@ class AgentLoop(
                 if (call.name == "delegate" && helper != null) {
                     input += call
                     if (!helper.available) {
-                        emit(AgentEvent.Trace("Tool response · delegate · unavailable", "TOOL RESPONSE · delegate\n$HELPER_DOWN"))
+                        emit(AgentEvent.Trace("Tool response · delegate · unavailable", "TOOL RESPONSE · delegate\n$HELPER_DOWN", DiagnosticKind.TOOL_OUTPUT))
                         addOutput(InputItem.FunctionOutput(call.callId, HELPER_DOWN), null)
                         continue
                     }
@@ -431,6 +433,7 @@ class AgentLoop(
                     emit(AgentEvent.Trace(
                         "Tool response · delegate · ${if (r.ok) "returned" else "error"} · ${helperOutput.length} chars · ${helperOutput.lineSequence().firstOrNull().orEmpty().take(120)}",
                         "TOOL RESPONSE · delegate\n$helperOutput",
+                        DiagnosticKind.TOOL_OUTPUT,
                     ))
                     addOutput(InputItem.FunctionOutput(call.callId, helperOutput), r.screen)
                     r.screen?.let { current = it }
@@ -462,6 +465,7 @@ class AgentLoop(
                 emit(AgentEvent.Trace(
                     "Tool response · ${call.name} · $resultKind · ${modelOutput.length} chars · ${modelOutput.lineSequence().firstOrNull().orEmpty().take(120)}",
                     "TOOL RESPONSE · ${call.name}\n$modelOutput",
+                    DiagnosticKind.TOOL_OUTPUT,
                 ))
                 addOutput(InputItem.FunctionOutput(call.callId, modelOutput), result.screen)
                 result.screenshot?.let { addImage(input, it) }
@@ -539,7 +543,7 @@ class AgentLoop(
         return helper.run(
             task, doneWhen, steps,
             onAction = { c, screen ->
-                emit(AgentEvent.Trace("Helper tool call · ${c.name}", "HELPER TOOL CALL · ${c.name}\nArguments:\n${c.argumentsJson}"))
+                emit(AgentEvent.Trace("Helper tool call · ${c.name}", "HELPER TOOL CALL · ${c.name}\nArguments:\n${c.argumentsJson}", DiagnosticKind.TOOL_INPUT))
                 onDebug?.invoke("Helper tool call → ${c.name} started")
                 emit(AgentEvent.Acting("⚡ " + describe(c, screen)))
             },
@@ -548,7 +552,7 @@ class AgentLoop(
             random = random,
             onToolResult = { summary, output ->
                 onDebug?.invoke(summary)
-                emit(AgentEvent.Trace(summary, "HELPER TOOL RESPONSE\n$output"))
+                emit(AgentEvent.Trace(summary, "HELPER TOOL RESPONSE\n$output", DiagnosticKind.TOOL_OUTPUT))
             },
             onModelTiming = { onDebug?.invoke(it) },
         )

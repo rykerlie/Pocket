@@ -39,6 +39,7 @@ import com.phoneuse.chat.ImageBudget
 import com.phoneuse.chat.MessageRole
 import com.phoneuse.chat.StepLog
 import com.phoneuse.chat.DeveloperDiagnostic
+import com.phoneuse.chat.DiagnosticKind
 import com.phoneuse.files.AndroidExifReader
 import com.phoneuse.files.AttachmentStore
 import com.phoneuse.files.FileTools
@@ -174,8 +175,12 @@ class AgentRunner(
     /** Developer-only trace, kept in memory only and never added to chat history or model context. */
     val diagnostics: StateFlow<List<DeveloperDiagnostic>> = _diagnostics.asStateFlow()
 
-    private fun publishDiagnostic(summary: String, verbatim: String? = null) {
-        _diagnostics.value = _diagnostics.value + DeveloperDiagnostic(summary, verbatim)
+    private fun publishDiagnostic(
+        summary: String,
+        verbatim: String? = null,
+        kind: DiagnosticKind = DiagnosticKind.METRICS,
+    ) {
+        _diagnostics.value = _diagnostics.value + DeveloperDiagnostic(summary, verbatim, kind)
     }
 
     private fun appendModelTextChunk(chunk: String) {
@@ -186,7 +191,7 @@ class AgentRunner(
             entries[index] = previous.copy(verbatim = (previous.verbatim ?: "AI TEXT\n") + chunk)
         } else {
             streamingDiagnosticIndex = entries.size
-            entries += DeveloperDiagnostic("AI text · streaming", "AI TEXT\n$chunk")
+            entries += DeveloperDiagnostic("AI text · streaming", "AI TEXT\n$chunk", DiagnosticKind.AI_OUTPUT)
         }
         _diagnostics.value = entries
     }
@@ -195,10 +200,10 @@ class AgentRunner(
         val entries = _diagnostics.value.toMutableList()
         val index = streamingDiagnosticIndex
         if (index != null && index in entries.indices) {
-            entries[index] = DeveloperDiagnostic("$summary · ${text.length} chars", "AI TEXT\n$text")
+            entries[index] = DeveloperDiagnostic("$summary · ${text.length} chars", "AI TEXT\n$text", DiagnosticKind.AI_OUTPUT)
             _diagnostics.value = entries
         } else {
-            publishDiagnostic("$summary · ${text.length} chars", "AI TEXT\n$text")
+            publishDiagnostic("$summary · ${text.length} chars", "AI TEXT\n$text", DiagnosticKind.AI_OUTPUT)
         }
         streamingDiagnosticIndex = null
     }
@@ -657,12 +662,14 @@ class AgentRunner(
                         if (developerDiagnostics) publishDiagnostic(
                             "Web search · ${event.queries.size} ${if (event.queries.size == 1) "query" else "queries"}",
                             "AI WEB SEARCH CALL\n${event.queries.joinToString("\n")}\nsearch id: ${event.id.orEmpty()}",
+                            DiagnosticKind.TOOL_INPUT,
                         )
                     }
                     is AgentEvent.Sources -> {
                         if (developerDiagnostics) publishDiagnostic(
                             "Web search response · ${event.sources.size} sources",
                             "WEB SEARCH RESPONSE\n" + event.sources.joinToString("\n\n") { "${it.title}\n${it.url}" },
+                            DiagnosticKind.TOOL_OUTPUT,
                         )
                         synchronized(st.sources) {
                             for (s in event.sources) st.sources.putIfAbsent(s.url, SourceLink(s.title, s.url))
@@ -677,7 +684,7 @@ class AgentRunner(
                             )
                         }
                     }
-                    is AgentEvent.Trace -> if (developerDiagnostics) publishDiagnostic(event.summary, event.verbatim)
+                    is AgentEvent.Trace -> if (developerDiagnostics) publishDiagnostic(event.summary, event.verbatim, event.kind)
                     is AgentEvent.Finished -> {
                         if (developerDiagnostics) finishModelText(
                             event.summary,

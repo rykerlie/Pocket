@@ -53,7 +53,10 @@ import com.phoneuse.app.AppGraph
 import com.phoneuse.app.ReadAloud
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,6 +89,7 @@ import androidx.compose.ui.text.withStyle
 import com.phoneuse.chat.MessageRole
 import com.phoneuse.chat.StepLog
 import com.phoneuse.chat.DeveloperDiagnostic
+import com.phoneuse.chat.DiagnosticKind
 import com.phoneuse.notify.NotifyText
 import com.phoneuse.ui.cards.ResultCard
 import com.phoneuse.ui.fold.PaneCard
@@ -151,9 +155,14 @@ fun copyToClipboard(context: Context, text: String) {
 /** Long-press copies [text]; no ripple, so it does not flash the whole answer. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Modifier.copyOnLongPress(text: String): Modifier {
+private fun Modifier.copyOnLongPress(text: String): Modifier = copyOnLongPress { text }
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.copyOnLongPress(textProvider: () -> String): Modifier {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+    val latestTextProvider by rememberUpdatedState(textProvider)
     val interaction = remember { MutableInteractionSource() }
     return this
         .combinedClickable(
@@ -163,7 +172,7 @@ private fun Modifier.copyOnLongPress(text: String): Modifier {
             onLongClickLabel = tr("Copy", "복사"),
             onLongClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                copyToClipboard(context, text)
+                copyToClipboard(context, latestTextProvider())
             },
         )
 }
@@ -515,7 +524,21 @@ private fun LiveAnswer(streaming: String, steps: List<StepLog>, searches: Int, d
     var open by rememberSaveable { mutableStateOf(true) }
     val hasDetails = streaming.isNotBlank() || steps.isNotEmpty() || searches > 0 || diagnostics.isNotEmpty()
     val liveScroll = rememberScrollState()
-    LaunchedEffect(streaming.length, steps.size, searches, diagnostics.size) { liveScroll.animateScrollTo(liveScroll.maxValue) }
+    var followLiveTail by rememberSaveable { mutableStateOf(true) }
+    LaunchedEffect(liveScroll) {
+        var previousValue = liveScroll.value
+        snapshotFlow { liveScroll.value to liveScroll.maxValue }.collect { (value, max) ->
+            if (value != previousValue) followLiveTail = followsLatest(value, max, thresholdPx = 48)
+            previousValue = value
+        }
+    }
+    val diagnosticContentVersion = diagnostics.sumOf { it.verbatim?.length ?: it.summary.length }
+    LaunchedEffect(streaming.length, steps.size, searches, diagnostics.size, diagnosticContentVersion, followLiveTail) {
+        if (followLiveTail) {
+            withFrameNanos { }
+            liveScroll.animateScrollTo(liveScroll.maxValue)
+        }
+    }
     val shape = RoundedCornerShape(14.dp)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (hasDetails) {
@@ -546,18 +569,29 @@ private fun LiveAnswer(streaming: String, steps: List<StepLog>, searches: Int, d
                     Text(if (open) "⌄" else "›", Modifier.padding(start = 8.dp), fontSize = 16.sp, color = pu.liveText)
                 }
                 AnimatedVisibility(open, enter = expandVertically(), exit = shrinkVertically()) {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 240.dp)
-                            .verticalScroll(liveScroll)
-                            .padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (searches > 0) SearchLine(searches)
-                        if (streaming.isNotBlank()) MarkdownText(Markdown.withoutOpenLink(streaming), Modifier.fillMaxWidth(), color = pu.text2)
-                        if (steps.isNotEmpty()) StepLines(steps)
-                        if (diagnostics.isNotEmpty()) DeveloperDiagnosticsBox(diagnostics)
+                    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 240.dp)
+                                .verticalScroll(liveScroll)
+                                .padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (searches > 0) SearchLine(searches)
+                            if (streaming.isNotBlank()) MarkdownText(Markdown.withoutOpenLink(streaming), Modifier.fillMaxWidth(), color = pu.text2)
+                            if (steps.isNotEmpty()) StepLines(steps)
+                            if (diagnostics.isNotEmpty()) DeveloperDiagnosticsBox(diagnostics) { followLiveTail = it }
+                        }
+                        if (!followLiveTail) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                Text(
+                                    tr("↓ New activity · latest", "↓ 새 활동 · 최신으로"),
+                                    Modifier.clickable { followLiveTail = true }.padding(horizontal = 14.dp, vertical = 5.dp),
+                                    fontSize = 11.5.sp, color = pu.liveText,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -567,16 +601,36 @@ private fun LiveAnswer(streaming: String, steps: List<StepLog>, searches: Int, d
 }
 
 @Composable
-private fun DeveloperDiagnosticsBox(entries: List<DeveloperDiagnostic>) {
+private fun DeveloperDiagnosticsBox(entries: List<DeveloperDiagnostic>, onFollowLatestChanged: (Boolean) -> Unit) {
     var verbatim by rememberSaveable { mutableStateOf(false) }
     val scroll = rememberScrollState()
     val visibleLines = remember(entries, verbatim) { diagnosticLines(entries, verbatim) }
-    val copyText = remember(entries, verbatim) { diagnosticCopyText(entries, verbatim) }
-    LaunchedEffect(entries.size, verbatim) { scroll.animateScrollTo(scroll.maxValue) }
+    var followDiagnosticTail by rememberSaveable { mutableStateOf(true) }
+    val followLatestChanged by rememberUpdatedState(onFollowLatestChanged)
+    LaunchedEffect(scroll) {
+        var previousValue = scroll.value
+        snapshotFlow { scroll.value to scroll.maxValue }.collect { (value, max) ->
+            if (value != previousValue) {
+                val nextFollow = followsLatest(value, max)
+                if (nextFollow != followDiagnosticTail) {
+                    followDiagnosticTail = nextFollow
+                    followLatestChanged(nextFollow)
+                }
+            }
+            previousValue = value
+        }
+    }
+    val diagnosticContentVersion = entries.sumOf { it.verbatim?.length ?: it.summary.length }
+    LaunchedEffect(entries.size, diagnosticContentVersion, verbatim, followDiagnosticTail) {
+        if (followDiagnosticTail) {
+            withFrameNanos { }
+            scroll.animateScrollTo(scroll.maxValue)
+        }
+    }
     val shape = RoundedCornerShape(10.dp)
     Column(
         Modifier.fillMaxWidth().clip(shape).background(pu.liveBg.copy(alpha = 0.88f)).border(1.dp, pu.liveBorder, shape)
-            .copyOnLongPress(copyText).padding(9.dp),
+            .copyOnLongPress { diagnosticCopyText(entries, verbatim) }.padding(9.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -586,14 +640,35 @@ private fun DeveloperDiagnosticsBox(entries: List<DeveloperDiagnostic>) {
             DiagnosticModeButton(tr("Summary", "요약"), selected = !verbatim) { verbatim = false }
             Spacer(Modifier.width(5.dp))
             DiagnosticModeButton(tr("Verbatim", "원문"), selected = verbatim) { verbatim = true }
+            if (!followDiagnosticTail) {
+                Spacer(Modifier.width(5.dp))
+                DiagnosticModeButton(tr("↓ Latest", "↓ 최신"), selected = false) {
+                    followDiagnosticTail = true
+                    onFollowLatestChanged(true)
+                }
+            }
         }
         Text(
             tr("Long-press this panel to copy the selected log", "패널을 길게 눌러 선택한 로그 복사"),
             Modifier.padding(top = 2.dp, bottom = 4.dp), fontSize = 10.sp, color = pu.textSub,
         )
         Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            visibleLines.forEach { line ->
-                Text(line, fontSize = 10.5.sp, lineHeight = 14.sp, color = pu.text2, fontFamily = FontFamily.Monospace)
+            visibleLines.forEachIndexed { index, line ->
+                val entry = entries[index]
+                val panelColor = when (entry.kind) {
+                    DiagnosticKind.AI_OUTPUT -> pu.accentSoft
+                    DiagnosticKind.TOOL_INPUT -> pu.bubble
+                    DiagnosticKind.TOOL_OUTPUT -> pu.surface
+                    DiagnosticKind.METRICS -> pu.liveBg
+                }
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp)).background(panelColor)
+                        .border(0.5.dp, pu.liveBorder, RoundedCornerShape(7.dp)).padding(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(diagnosticKindLabel(entry.kind), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = pu.liveText)
+                    Text(line, fontSize = 10.5.sp, lineHeight = 14.sp, color = pu.text2, fontFamily = FontFamily.Monospace)
+                }
             }
         }
     }
