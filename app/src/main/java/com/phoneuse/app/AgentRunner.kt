@@ -384,6 +384,7 @@ class AgentRunner(
         // Read once: getters in this very large method trip a D8 register bug (VerifyError on device).
         val msg = RunMessages()
         val developerDiagnostics = settings.developerDiagnostics.first()
+        val screenControlEnabled = settings.screenControl.first()
         _liveSteps.value = emptyList()
         _liveSearches.value = 0
         _diagnostics.value = emptyList()
@@ -424,7 +425,8 @@ class AgentRunner(
             // A conversation deleted meanwhile (retention, another screen): the run moves to a new one.
             val id = storeUserMessage(firstId, text, attachments, source.messageIsThirdParty(routine, suggested, attachments))
             st.conversation = id
-            if (source == Source.ASSIST && !engage()) {
+            // Do not start the blocking live overlay for ordinary assistant replies when screen control is off.
+            if (source == Source.ASSIST && screenControlEnabled && !engage()) {
                 st.reply = msg.noService
                 toast(msg.noService)
                 return
@@ -545,7 +547,7 @@ class AgentRunner(
                     fixedSend = routine?.fixedSend,
                     appContext = context,
                     inlineRisk = settings.riskJudge.first(),
-                    screenControl = settings.screenControl.first(),
+                    screenControl = screenControlEnabled,
                 ).also {
                     // A suggestion's prompt came from screen text, so the run is third-party from its first step;
                     // so is a run with MCP tools, whose descriptions the server wrote (and may change any time).
@@ -601,7 +603,7 @@ class AgentRunner(
                     // Handled before the loop touches the device, so touches are blocked in time.
                     AgentEvent.DeviceUse -> {
                         st.deviceUsed = true
-                        if (!engage()) throw NoServiceException()
+                        if (screenControlEnabled && !engage()) throw NoServiceException()
                     }
                     is AgentEvent.Acting -> publishStep(st.runSteps, event.description)
                     // This text was also streamed as deltas; it is kept once, as a step.

@@ -572,17 +572,17 @@ private fun DeveloperDiagnosticsBox(lines: List<String>) {
     LaunchedEffect(lines.size) { scroll.animateScrollTo(scroll.maxValue) }
     val shape = RoundedCornerShape(10.dp)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(pu.liveBg.copy(alpha = 0.88f)).border(1.dp, pu.liveBorder, shape).padding(9.dp),
+        Modifier.fillMaxWidth().clip(shape).background(pu.liveBg.copy(alpha = 0.88f)).border(1.dp, pu.liveBorder, shape)
+            .copyOnLongPress(copyText).padding(9.dp),
     ) {
         Text(
             tr("Developer diagnostics · UI only", "개발자 진단 · 화면 전용"),
-            Modifier.copyOnLongPress(copyText),
             fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = pu.liveText,
         )
         Spacer(Modifier.height(4.dp))
         Column(Modifier.fillMaxWidth().heightIn(max = 190.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             lines.takeLast(300).forEach { line ->
-                Text(line, Modifier.copyOnLongPress(copyText), fontSize = 10.5.sp, lineHeight = 13.sp, color = pu.text2, fontFamily = FontFamily.Monospace)
+                Text(line, fontSize = 10.5.sp, lineHeight = 13.sp, color = pu.text2, fontFamily = FontFamily.Monospace)
             }
         }
     }
