@@ -54,10 +54,11 @@ jobs:
           if ((${#reports[@]} == 0)); then
             echo 'No JUnit XML report was produced; Gradle output follows.'
             if [[ -f /tmp/pocket-test.log ]]; then
-              grep -E '(^e: |^> Task .*FAILED|^Execution failed|^What went wrong:|^\* What went wrong:|^FAILURE:|error:)' /tmp/pocket-test.log | tail -n 30 | while IFS= read -r line; do
-                printf '::error title=Gradle test failure::%s\n' "$line"
-              done
-              tail -n 80 /tmp/pocket-test.log | sed 's/^/::error title=Gradle test tail::/'
+              detail="$(awk '/^\* What went wrong:/{capture=1; next} capture && /^\* Try:/{exit} capture && /^BUILD FAILED/{exit} capture {print; if (++n == 15) exit}' /tmp/pocket-test.log | tr '\n' ' ' | cut -c1-2500)"
+              if [[ -n "$detail" ]]; then
+                printf '::error title=Gradle test failure::%s\n' "$detail"
+              fi
+              tail -n 30 /tmp/pocket-test.log | sed 's/^/::error title=Gradle test tail::/'
             fi
             exit 0
           fi
