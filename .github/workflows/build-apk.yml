@@ -54,7 +54,10 @@ jobs:
           if ((${#reports[@]} == 0)); then
             echo 'No JUnit XML report was produced; Gradle output follows.'
             if [[ -f /tmp/pocket-test.log ]]; then
-              tail -n 100 /tmp/pocket-test.log | sed 's/^/::error title=Gradle test setup::/'
+              grep -E '(^e: |^> Task .*FAILED|^Execution failed|^What went wrong:|^\* What went wrong:|^FAILURE:|error:)' /tmp/pocket-test.log | tail -n 30 | while IFS= read -r line; do
+                printf '::error title=Gradle test failure::%s\n' "$line"
+              done
+              tail -n 80 /tmp/pocket-test.log | sed 's/^/::error title=Gradle test tail::/'
             fi
             exit 0
           fi
@@ -79,7 +82,7 @@ jobs:
           CERT="$(printf '%s\n' "$VERIFY_OUTPUT" | sed -nE 's/.*certificate SHA-256 digest:[[:space:]]*([[:xdigit:]:]+).*/\1/p' | head -n1 | tr '[:upper:]' '[:lower:]' | tr -d ':')"
           DIAGNOSTIC="$(printf '%s' "$VERIFY_OUTPUT" | tr '\n' ' ' | cut -c1-500)"
           echo "::notice title=APK checks::versionName=$VERSION; signer SHA-256=$CERT; $DIAGNOSTIC"
-          test "$VERSION" = '0.0.17'
+          test "$VERSION" = '0.0.18'
           test "$CERT" = '51976ef1e91f699cf39639ace8bbe9e9757fdc4e04139c5ebe28bc469f54f70d'
 
       - name: Publish direct APK download
@@ -88,18 +91,18 @@ jobs:
         shell: bash
         run: |
           APK='app/build/outputs/apk/debug/app-debug.apk'
-          RELEASE_APK='OpenPhoneUse-v0.0.17.apk'
+          RELEASE_APK='OpenPhoneUse-v0.0.18.apk'
           cp "$APK" "$RELEASE_APK"
-          gh release create v0.0.17 "$RELEASE_APK" \
+          gh release create v0.0.18 "$RELEASE_APK" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
-            --title 'OpenPhoneUse 0.0.17' \
-            --notes 'Pocket 0.0.17: live model streaming, screen takeover tracing, and transparent dock controls.'
+            --title 'OpenPhoneUse 0.0.18' \
+            --notes 'Pocket 0.0.18: clearer live AI latency diagnostics, screen-run tracing, and transparent dock controls.'
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OpenPhoneUse-v0.0.17
+          name: OpenPhoneUse-v0.0.18
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
