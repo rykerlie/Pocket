@@ -78,13 +78,34 @@ jobs:
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
           BADGING="$("$AAPT" dump badging "$APK")"
+          PACKAGE="$(printf '%s\n' "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+          VERSION_CODE="$(printf '%s\n' "$BADGING" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p")"
           VERSION="$(printf '%s\n' "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")"
-          VERIFY_OUTPUT="$("$APKSIGNER" verify --print-certs "$APK" 2>&1 || true)"
+          unzip -tq "$APK" >/dev/null
+          VERIFY_OUTPUT="$("$APKSIGNER" verify --print-certs "$APK" 2>&1)"
           CERT="$(printf '%s\n' "$VERIFY_OUTPUT" | sed -nE 's/.*certificate SHA-256 digest:[[:space:]]*([[:xdigit:]:]+).*/\1/p' | head -n1 | tr '[:upper:]' '[:lower:]' | tr -d ':')"
           DIAGNOSTIC="$(printf '%s' "$VERIFY_OUTPUT" | tr '\n' ' ' | cut -c1-500)"
-          echo "::notice title=APK checks::versionName=$VERSION; signer SHA-256=$CERT; $DIAGNOSTIC"
-          test "$VERSION" = '0.0.21'
+          echo "::notice title=APK checks::package=$PACKAGE; versionCode=$VERSION_CODE; versionName=$VERSION; signer SHA-256=$CERT; $DIAGNOSTIC"
+          test "$PACKAGE" = 'com.phoneuse'
+          test "$VERSION_CODE" = '22'
+          test "$VERSION" = '0.0.22'
           test "$CERT" = '51976ef1e91f699cf39639ace8bbe9e9757fdc4e04139c5ebe28bc469f54f70d'
+
+      - name: Verify Android 14 install and upgrade from v0.0.19
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            gh release download v0.0.19 --repo "$GITHUB_REPOSITORY" --pattern 'OpenPhoneUse-v0.0.19.apk' --dir /tmp
+            adb install /tmp/OpenPhoneUse-v0.0.19.apk
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell pm path com.phoneuse
 
       - name: Publish direct APK download
         env:
@@ -92,18 +113,18 @@ jobs:
         shell: bash
         run: |
           APK='app/build/outputs/apk/debug/app-debug.apk'
-          RELEASE_APK='OpenPhoneUse-v0.0.21.apk'
+          RELEASE_APK='OpenPhoneUse-v0.0.22.apk'
           cp "$APK" "$RELEASE_APK"
-          gh release create v0.0.21 "$RELEASE_APK" \
+          gh release create v0.0.22 "$RELEASE_APK" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
-            --title 'OpenPhoneUse 0.0.21' \
-            --notes 'Pocket 0.0.21: long-press-copy diagnostics and clear stale overlay narration before tool actions.'
+            --title 'OpenPhoneUse 0.0.22' \
+            --notes 'Pocket 0.0.22: verified Android 14 upgrade install from v0.0.19; refreshed package artifact.'
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OpenPhoneUse-v0.0.21
+          name: OpenPhoneUse-v0.0.22
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
