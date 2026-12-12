@@ -80,6 +80,8 @@ sealed interface AgentEvent {
      */
     data class DeviceTaskDone(val packageName: String, val actions: List<String>, val summary: String = "") : AgentEvent
     data class Usage(val step: Int, val inputTokens: Int, val outputTokens: Int, val millis: Long, val cachedTokens: Int = 0) : AgentEvent
+    /** Developer-only tool payload trace; never added to model history. */
+    data class Trace(val summary: String, val verbatim: String) : AgentEvent
     /** [stayInApp]: the model's finish said the result is the other app on screen (see ReturnPolicy). */
     data class Finished(val summary: String, val stayInApp: Boolean = false) : AgentEvent
     /** [code]: the model error's code, when a model call is what failed. */
@@ -382,12 +384,18 @@ class AgentLoop(
             val runs = runnable(turn.calls)
             var ended = false
             for (call in turn.calls) {
+                emit(AgentEvent.Trace(
+                    summary = "AI tool call · ${call.name}",
+                    verbatim = "AI TOOL CALL · ${call.name}\nArguments:\n${call.argumentsJson}",
+                ))
                 // Parallel calls exist so a plan update or data lookups can ride along with the action; any other
                 // screen action after the first is sent back unrun, since it was chosen on a screen that is gone.
                 // After a finish that the user's new instruction overrode, the rest of the turn is not run either.
                 if (ended || runs.none { it === call }) {
                     input += call
-                    addOutput(InputItem.FunctionOutput(call.callId, if (ended) AFTER_FINISH else ONE_ACTION), null)
+                    val rejectedOutput = if (ended) AFTER_FINISH else ONE_ACTION
+                    emit(AgentEvent.Trace("Tool response · ${call.name} · not run", "TOOL RESPONSE · ${call.name}\n$rejectedOutput"))
+                    addOutput(InputItem.FunctionOutput(call.callId, rejectedOutput), null)
                     continue
                 }
                 if (!deviceUsed && (call.name in ToolExecutor.DEVICE_TOOLS || call.name == "delegate")) {
@@ -397,10 +405,6 @@ class AgentLoop(
                 }
                 if (call.name in WORK_TOOLS) worked = true
                 // finish is reported once, by the Finished event below; a card shows itself.
-                // UI-only developer trace of the exact structured action the model asked the app to perform.
-                // This callback is gated by the user's developer-diagnostics setting in AgentRunner and is never
-                // written into conversation history or fed back to the model.
-                onDebug?.invoke("AI → app tool call: ${call.name} ${call.argumentsJson}")
                 val description = describe(call, current)
                 val tipDescription = if (Lang.korean) description else describe(call, current, korean = true)
                 if (call.name !in QUIET_TOOLS) emit(AgentEvent.Acting(description))
@@ -411,6 +415,7 @@ class AgentLoop(
                 if (call.name == "delegate" && helper != null) {
                     input += call
                     if (!helper.available) {
+                        emit(AgentEvent.Trace("Tool response · delegate · unavailable", "TOOL RESPONSE · delegate\n$HELPER_DOWN"))
                         addOutput(InputItem.FunctionOutput(call.callId, HELPER_DOWN), null)
                         continue
                     }
@@ -422,7 +427,12 @@ class AgentLoop(
                     } finally {
                         onDebug?.invoke("Tool result ← delegate $helperResultKind · ${(System.nanoTime() - helperStartedNs) / 1_000_000}ms")
                     }
-                    addOutput(InputItem.FunctionOutput(call.callId, annotate(Helper.output(r), step, description, r.screen)), r.screen)
+                    val helperOutput = annotate(Helper.output(r), step, description, r.screen)
+                    emit(AgentEvent.Trace(
+                        "Tool response · delegate · ${if (r.ok) "returned" else "error"} · ${helperOutput.length} chars · ${helperOutput.lineSequence().firstOrNull().orEmpty().take(120)}",
+                        "TOOL RESPONSE · delegate\n$helperOutput",
+                    ))
+                    addOutput(InputItem.FunctionOutput(call.callId, helperOutput), r.screen)
                     r.screen?.let { current = it }
                     continue
                 }
@@ -448,7 +458,12 @@ class AgentLoop(
                 val overridden = result.finishedSummary != null && !steering.closeIfEmpty()
                 val output = if (overridden) NOT_FINISHED else result.output
                 input += call
-                addOutput(InputItem.FunctionOutput(call.callId, annotate(output, step, description, result.screen)), result.screen)
+                val modelOutput = annotate(output, step, description, result.screen)
+                emit(AgentEvent.Trace(
+                    "Tool response · ${call.name} · $resultKind · ${modelOutput.length} chars · ${modelOutput.lineSequence().firstOrNull().orEmpty().take(120)}",
+                    "TOOL RESPONSE · ${call.name}\n$modelOutput",
+                ))
+                addOutput(InputItem.FunctionOutput(call.callId, modelOutput), result.screen)
                 result.screenshot?.let { addImage(input, it) }
                 if (result.modelImages.isNotEmpty()) {
                     input += InputItem.UserText("Rendered local document pages for visual inspection:", result.modelImages)
@@ -524,14 +539,17 @@ class AgentLoop(
         return helper.run(
             task, doneWhen, steps,
             onAction = { c, screen ->
-                onDebug?.invoke("AI → app helper tool call: ${c.name} ${c.argumentsJson}")
+                emit(AgentEvent.Trace("Helper tool call · ${c.name}", "HELPER TOOL CALL · ${c.name}\nArguments:\n${c.argumentsJson}"))
                 onDebug?.invoke("Helper tool call → ${c.name} started")
                 emit(AgentEvent.Acting("⚡ " + describe(c, screen)))
             },
             onUsage = { u -> emit(AgentEvent.Usage(step, u.inputTokens, u.outputTokens, 0)) },
             interrupted = { steering.pending() },
             random = random,
-            onToolResult = { onDebug?.invoke(it) },
+            onToolResult = { summary, output ->
+                onDebug?.invoke(summary)
+                emit(AgentEvent.Trace(summary, "HELPER TOOL RESPONSE\n$output"))
+            },
             onModelTiming = { onDebug?.invoke(it) },
         )
     }

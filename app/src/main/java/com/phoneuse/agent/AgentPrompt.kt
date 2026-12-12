@@ -180,15 +180,9 @@ object AgentPrompt {
         memoryOn: Boolean,
         autoRemember: Boolean,
         webSearch: Boolean = true,
-        narrateToolUse: Boolean = false,
     ): String = buildString {
         append(personal(personalization)).append("\n\n")
         append(INSTRUCTIONS)
-        if (narrateToolUse) append(
-            "\n\nDeveloper-mode narration:\n" +
-                "Before every tool call, send a brief user-facing sentence in the user's language saying what you are about to do. " +
-                "This sentence is ordinary assistant text and will be shown live; do not expose private reasoning, invent details, or claim success before checking the tool result.",
-        )
         // Only when the hosted web search tool is on (settings "웹 검색").
         if (webSearch) append("\n\nWeb search:\n").append(WEB_SEARCH_HINT)
         if (memoryOn) {

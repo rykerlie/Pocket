@@ -54,7 +54,7 @@ class Helper(private val model: ModelClient, private val executor: ToolExecutor)
         interrupted: () -> Boolean = { false },
         random: kotlin.random.Random = kotlin.random.Random.Default,
         /** UI-only timing, never added to the helper or main-model context. */
-        onToolResult: suspend (String) -> Unit = {},
+        onToolResult: suspend (String, String) -> Unit = { _, _ -> },
         /** UI-only duration for each helper-model API request. */
         onModelTiming: suspend (String) -> Unit = {},
     ): Result {
@@ -120,7 +120,7 @@ class Helper(private val model: ModelClient, private val executor: ToolExecutor)
                 result.output.startsWith("CANCELLED") -> "cancelled"
                 else -> "returned"
             }
-            onToolResult("Helper tool ${call.name} $kind · ${(System.nanoTime() - actionStarted) / 1_000_000}ms")
+            val toolMillis = (System.nanoTime() - actionStarted) / 1_000_000
             var out = result.output
             result.screen?.let { screen ->
                 // Only the newest screen stays in full, as in the main loop; a revisit says so.
@@ -132,6 +132,7 @@ class Helper(private val model: ModelClient, private val executor: ToolExecutor)
                     out = ScreenJournal.withNote(out, seen)
                 }
             }
+            onToolResult("Helper tool ${call.name} $kind · ${toolMillis}ms", out)
             input += InputItem.FunctionOutput(call.callId, out)
             sendBackUnrun()
             // A declined confirmation is the user's answer: the helper does not try again.

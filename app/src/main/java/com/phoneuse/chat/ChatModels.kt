@@ -9,6 +9,9 @@ enum class MessageRole { USER, ASSISTANT }
 /** One action line the agent reported while producing an assistant message. */
 data class StepLog(val text: String)
 
+/** Developer-only diagnostic: a concise summary plus the exact app-visible payload when available. */
+data class DeveloperDiagnostic(val summary: String, val verbatim: String? = null)
+
 /** A memory as a reply shows it: its id (to open or undo it) and its text at the time. */
 @Serializable
 data class MemoryRef(val id: Long, val text: String)

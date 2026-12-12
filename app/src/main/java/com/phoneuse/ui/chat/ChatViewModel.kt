@@ -9,6 +9,7 @@ import com.phoneuse.chat.ChatRepository
 import com.phoneuse.chat.Conversation
 import com.phoneuse.chat.MessageRole
 import com.phoneuse.chat.StepLog
+import com.phoneuse.chat.DeveloperDiagnostic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,7 +29,7 @@ interface ChatRunner {
     val activeConversation: StateFlow<Long?>
     val streamingText: StateFlow<String>
     val liveSteps: StateFlow<List<StepLog>>
-    val diagnostics: StateFlow<List<String>> get() = NO_DIAGNOSTICS
+    val diagnostics: StateFlow<List<DeveloperDiagnostic>> get() = NO_DIAGNOSTICS
     val card: StateFlow<ChatCard?>
 
     /** Web searches of the current run so far. */
@@ -53,7 +54,7 @@ interface ChatRunner {
 }
 
 private val NO_SEARCHES: StateFlow<Int> = MutableStateFlow(0)
-private val NO_DIAGNOSTICS: StateFlow<List<String>> = MutableStateFlow(emptyList())
+private val NO_DIAGNOSTICS: StateFlow<List<DeveloperDiagnostic>> = MutableStateFlow(emptyList())
 
 internal class AttachmentDraft {
     val files = MutableStateFlow<List<Attachment>>(emptyList())
@@ -109,7 +110,7 @@ class ChatViewModel(
     val activeConversation: StateFlow<Long?> get() = runner.activeConversation
     val streamingText: StateFlow<String> get() = runner.streamingText
     val liveSteps: StateFlow<List<StepLog>> get() = runner.liveSteps
-    val diagnostics: StateFlow<List<String>> get() = runner.diagnostics
+    val diagnostics: StateFlow<List<DeveloperDiagnostic>> get() = runner.diagnostics
     val liveSearches: StateFlow<Int> get() = runner.liveSearches
     val card: StateFlow<ChatCard?> get() = runner.card
 

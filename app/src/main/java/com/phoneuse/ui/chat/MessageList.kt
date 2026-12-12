@@ -85,6 +85,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import com.phoneuse.chat.MessageRole
 import com.phoneuse.chat.StepLog
+import com.phoneuse.chat.DeveloperDiagnostic
 import com.phoneuse.notify.NotifyText
 import com.phoneuse.ui.cards.ResultCard
 import com.phoneuse.ui.fold.PaneCard
@@ -116,7 +117,7 @@ fun MessageList(
     onOpenMemory: () -> Unit = {},
     /** The card the unfolded result pane shows (PaneCard.key); it is not repeated in the conversation. */
     paneCardKey: String? = null,
-    diagnostics: List<String> = emptyList(),
+    diagnostics: List<DeveloperDiagnostic> = emptyList(),
 ) {
     val onCardAction = rememberCardActionRunner(onCardPrompt)
     // Prompt buttons work only on the newest card of their kind (CardStaleness).
@@ -510,7 +511,7 @@ private fun StepLines(steps: List<StepLog>, modifier: Modifier = Modifier) {
 
 /** Streamed assistant updates and action progress, kept inside a bounded, expandable card. */
 @Composable
-private fun LiveAnswer(streaming: String, steps: List<StepLog>, searches: Int, diagnostics: List<String>, active: Boolean) {
+private fun LiveAnswer(streaming: String, steps: List<StepLog>, searches: Int, diagnostics: List<DeveloperDiagnostic>, active: Boolean) {
     var open by rememberSaveable { mutableStateOf(true) }
     val hasDetails = streaming.isNotBlank() || steps.isNotEmpty() || searches > 0 || diagnostics.isNotEmpty()
     val liveScroll = rememberScrollState()
@@ -566,26 +567,47 @@ private fun LiveAnswer(streaming: String, steps: List<StepLog>, searches: Int, d
 }
 
 @Composable
-private fun DeveloperDiagnosticsBox(lines: List<String>) {
+private fun DeveloperDiagnosticsBox(entries: List<DeveloperDiagnostic>) {
+    var verbatim by rememberSaveable { mutableStateOf(false) }
     val scroll = rememberScrollState()
-    val copyText = lines.joinToString("\n")
-    LaunchedEffect(lines.size) { scroll.animateScrollTo(scroll.maxValue) }
+    val visibleLines = remember(entries, verbatim) { diagnosticLines(entries, verbatim) }
+    val copyText = remember(entries, verbatim) { diagnosticCopyText(entries, verbatim) }
+    LaunchedEffect(entries.size, verbatim) { scroll.animateScrollTo(scroll.maxValue) }
     val shape = RoundedCornerShape(10.dp)
     Column(
         Modifier.fillMaxWidth().clip(shape).background(pu.liveBg.copy(alpha = 0.88f)).border(1.dp, pu.liveBorder, shape)
             .copyOnLongPress(copyText).padding(9.dp),
     ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                tr("Developer diagnostics · UI only", "개발자 진단 · 화면 전용"),
+                Modifier.weight(1f), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = pu.liveText,
+            )
+            DiagnosticModeButton(tr("Summary", "요약"), selected = !verbatim) { verbatim = false }
+            Spacer(Modifier.width(5.dp))
+            DiagnosticModeButton(tr("Verbatim", "원문"), selected = verbatim) { verbatim = true }
+        }
         Text(
-            tr("Developer diagnostics · UI only", "개발자 진단 · 화면 전용"),
-            fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = pu.liveText,
+            tr("Long-press this panel to copy the selected log", "패널을 길게 눌러 선택한 로그 복사"),
+            Modifier.padding(top = 2.dp, bottom = 4.dp), fontSize = 10.sp, color = pu.textSub,
         )
-        Spacer(Modifier.height(4.dp))
-        Column(Modifier.fillMaxWidth().heightIn(max = 190.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            lines.takeLast(300).forEach { line ->
-                Text(line, fontSize = 10.5.sp, lineHeight = 13.sp, color = pu.text2, fontFamily = FontFamily.Monospace)
+        Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            visibleLines.forEach { line ->
+                Text(line, fontSize = 10.5.sp, lineHeight = 14.sp, color = pu.text2, fontFamily = FontFamily.Monospace)
             }
         }
     }
+}
+
+@Composable
+private fun DiagnosticModeButton(label: String, selected: Boolean, onClick: () -> Unit) {
+    Text(
+        label,
+        Modifier.clip(RoundedCornerShape(7.dp)).background(if (selected) pu.accent.copy(alpha = 0.20f) else Color.Transparent)
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 8.dp, vertical = 5.dp),
+        fontSize = 10.5.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        color = if (selected) pu.liveText else pu.textSub,
+    )
 }
 
 /** The blue agent dot with its soft halo. */

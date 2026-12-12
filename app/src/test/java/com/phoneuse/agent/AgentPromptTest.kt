@@ -15,14 +15,6 @@ class AgentPromptTest {
     private val budget = Memory(9, "선물 예산은 보통 10만 원 안쪽", MemoryKind.HABIT, Confidence.SURE, createdAt = 2, updatedAt = 2)
     private val guess = Memory(5, "엄마 선물은 꽃이 좋다고 함", MemoryKind.PERSON, Confidence.GUESS, createdAt = 3, updatedAt = 3)
 
-    @Test fun developerModeRequestsVisibleNarrationBeforeEveryToolCall() {
-        val normal = AgentPrompt.build(Personalization(), memoryOn = false, autoRemember = false)
-        val developer = AgentPrompt.build(Personalization(), memoryOn = false, autoRemember = false, narrateToolUse = true)
-        assertFalse("Developer-mode narration:" in normal)
-        assertTrue("Before every tool call" in developer)
-        assertTrue("do not expose private reasoning" in developer)
-    }
-
     @Test fun includesPersonalizationAndMemoryBlock() {
         val p = Personalization(callName = "지민님", polite = false, length = AnswerLength.SHORT, about = "개발자, 판교 근무, 등산 좋아함")
         val memories = MemoryRanker.top("엄마 선물", listOf(mom, budget, guess))

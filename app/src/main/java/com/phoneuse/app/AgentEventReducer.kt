@@ -20,6 +20,7 @@ fun reduce(state: AgentUiState, event: AgentEvent): AgentUiState = when (event) 
     is AgentEvent.Acting -> withLine(state.copy(phase = AgentPhase.ACTING, liveText = ""), event.description)
     is AgentEvent.Log -> withLine(state, event.text)
     is AgentEvent.Usage -> state
+    is AgentEvent.Trace -> state
     is AgentEvent.Card -> state
     is AgentEvent.Searching -> withLine(state, tr("Web search", "웹 검색") + (event.queries.firstOrNull()?.let { ": $it" } ?: ""))
     is AgentEvent.Sources -> state

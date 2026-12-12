@@ -38,6 +38,7 @@ import com.phoneuse.chat.HistoryBuilder
 import com.phoneuse.chat.ImageBudget
 import com.phoneuse.chat.MessageRole
 import com.phoneuse.chat.StepLog
+import com.phoneuse.chat.DeveloperDiagnostic
 import com.phoneuse.files.AndroidExifReader
 import com.phoneuse.files.AttachmentStore
 import com.phoneuse.files.FileTools
@@ -167,13 +168,44 @@ class AgentRunner(
     /** The current run's step lines so far; cleared together with [streamingText] once the reply is saved. */
     val liveSteps: StateFlow<List<StepLog>> = _liveSteps.asStateFlow()
 
-    private val _diagnostics = MutableStateFlow<List<String>>(emptyList())
+    private val _diagnostics = MutableStateFlow<List<DeveloperDiagnostic>>(emptyList())
+    private var streamingDiagnosticIndex: Int? = null
 
-    /** Developer-only timing lines, kept in memory only and never added to chat history or model context. */
-    val diagnostics: StateFlow<List<String>> = _diagnostics.asStateFlow()
+    /** Developer-only trace, kept in memory only and never added to chat history or model context. */
+    val diagnostics: StateFlow<List<DeveloperDiagnostic>> = _diagnostics.asStateFlow()
 
-    private fun publishDiagnostic(line: String) {
-        _diagnostics.value = (_diagnostics.value + line).takeLast(300)
+    private fun publishDiagnostic(summary: String, verbatim: String? = null) {
+        _diagnostics.value = _diagnostics.value + DeveloperDiagnostic(summary, verbatim)
+    }
+
+    private fun appendModelTextChunk(chunk: String) {
+        val entries = _diagnostics.value.toMutableList()
+        val index = streamingDiagnosticIndex
+        if (index != null && index in entries.indices) {
+            val previous = entries[index]
+            entries[index] = previous.copy(verbatim = (previous.verbatim ?: "AI TEXT\n") + chunk)
+        } else {
+            streamingDiagnosticIndex = entries.size
+            entries += DeveloperDiagnostic("AI text · streaming", "AI TEXT\n$chunk")
+        }
+        _diagnostics.value = entries
+    }
+
+    private fun finishModelText(text: String, summary: String = "AI text") {
+        val entries = _diagnostics.value.toMutableList()
+        val index = streamingDiagnosticIndex
+        if (index != null && index in entries.indices) {
+            entries[index] = DeveloperDiagnostic("$summary · ${text.length} chars", "AI TEXT\n$text")
+            _diagnostics.value = entries
+        } else {
+            publishDiagnostic("$summary · ${text.length} chars", "AI TEXT\n$text")
+        }
+        streamingDiagnosticIndex = null
+    }
+
+    private fun preserveResetModelText(text: String) {
+        if (text.isNotEmpty()) finishModelText(text, "AI text · retry/reset fragment")
+        else streamingDiagnosticIndex = null
     }
 
     private val _liveSearches = MutableStateFlow(0)
@@ -388,6 +420,7 @@ class AgentRunner(
         _liveSteps.value = emptyList()
         _liveSearches.value = 0
         _diagnostics.value = emptyList()
+        streamingDiagnosticIndex = null
 
         // Shows the overlay; from then on, losing the accessibility service cancels the run as a failure.
         suspend fun engage(): Boolean {
@@ -461,10 +494,7 @@ class AgentRunner(
             // Built from settings only (not from where the message came from): a card run's instructions and
             // tools match a typed run's, and remember is refused there instead. Toggling memory, web search
             // or a connector failing still changes them, and costs that message its cache hit.
-            val instructions = AgentPrompt.build(
-                personalization, policy.inject, policy.offerRemember, settings.webSearch.first(),
-                narrateToolUse = developerDiagnostics,
-            )
+            val instructions = AgentPrompt.build(personalization, policy.inject, policy.offerRemember, settings.webSearch.first())
             val memoryNote = AgentPrompt.memoryNote(chosen, policy.inject)
             val title = chats.conversations().first().firstOrNull { it.id == id }?.title
             st.runTitle = title
@@ -595,12 +625,15 @@ class AgentRunner(
                     AgentEvent.TextReset -> {
                         st.turnSearches.clear()
                         _liveSearches.value = st.searchCount()
+                        // Keep even text from a response discarded by a retry in the UI-only verbatim trace.
+                        if (developerDiagnostics) preserveResetModelText(rawStream)
                         // Discard only this retried model call's fragments, not earlier streamed turns.
                         rawStream = ""
                         _streamingText.value = streamBase
                     }
                     is AgentEvent.TextDelta -> {
                         rawStream += event.text
+                        if (developerDiagnostics) appendModelTextChunk(event.text)
                         _streamingText.value = WebSearch.stripMarks(streamBase + rawStream)
                     }
                     // Handled before the loop touches the device, so touches are blocked in time.
@@ -611,7 +644,7 @@ class AgentRunner(
                     is AgentEvent.Acting -> publishStep(st.runSteps, event.description)
                     // This text was also streamed as deltas; it is kept once, as a step.
                     is AgentEvent.Log -> {
-                        if (developerDiagnostics) publishDiagnostic("AI → app text: ${event.text}")
+                        if (developerDiagnostics) finishModelText(event.text, "AI text · ${event.text.lineSequence().firstOrNull().orEmpty().take(120)}")
                         publishStep(st.runSteps, event.text)
                     }
                     is AgentEvent.Card -> st.runCards += event.card
@@ -621,14 +654,35 @@ class AgentRunner(
                     is AgentEvent.Searching -> {
                         st.turnSearches += event.id ?: "#${st.turnSearches.size}"
                         _liveSearches.value = st.searchCount()
+                        if (developerDiagnostics) publishDiagnostic(
+                            "Web search · ${event.queries.size} ${if (event.queries.size == 1) "query" else "queries"}",
+                            "AI WEB SEARCH CALL\n${event.queries.joinToString("\n")}\nsearch id: ${event.id.orEmpty()}",
+                        )
                     }
-                    is AgentEvent.Sources -> synchronized(st.sources) {
-                        for (s in event.sources) st.sources.putIfAbsent(s.url, SourceLink(s.title, s.url))
+                    is AgentEvent.Sources -> {
+                        if (developerDiagnostics) publishDiagnostic(
+                            "Web search response · ${event.sources.size} sources",
+                            "WEB SEARCH RESPONSE\n" + event.sources.joinToString("\n\n") { "${it.title}\n${it.url}" },
+                        )
+                        synchronized(st.sources) {
+                            for (s in event.sources) st.sources.putIfAbsent(s.url, SourceLink(s.title, s.url))
+                        }
                     }
-                    is AgentEvent.Usage ->
+                    is AgentEvent.Usage -> {
                         Log.i(TAG, "step=${event.step} in=${event.inputTokens} cached=${event.cachedTokens} out=${event.outputTokens} ms=${event.millis}")
+                        if (developerDiagnostics) {
+                            val speed = if (event.millis > 0) event.outputTokens * 1000.0 / event.millis else 0.0
+                            publishDiagnostic(
+                                "Model call · input ${event.inputTokens} tokens (${event.cachedTokens} cached) · output ${event.outputTokens} tokens · ${event.millis} ms · ${"%.1f".format(java.util.Locale.ROOT, speed)} output tokens/s",
+                            )
+                        }
+                    }
+                    is AgentEvent.Trace -> if (developerDiagnostics) publishDiagnostic(event.summary, event.verbatim)
                     is AgentEvent.Finished -> {
-                        if (developerDiagnostics) publishDiagnostic("AI → app final text: ${event.summary}")
+                        if (developerDiagnostics) finishModelText(
+                            event.summary,
+                            "AI final text · ${event.summary.lineSequence().firstOrNull().orEmpty().take(120)}",
+                        )
                         finishing = true
                         st.reply = WebSearch.stripMarks(event.summary)
                         st.outcome = RunOutcome.FINISHED
