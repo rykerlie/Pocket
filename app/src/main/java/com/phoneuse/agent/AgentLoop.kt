@@ -412,22 +412,30 @@ class AgentLoop(
                     }
                     val helperStartedNs = System.nanoTime()
                     onDebug?.invoke("Tool call → delegate started")
-                    val r = runHelper(helper, call, step)
-                    onDebug?.invoke("Tool result ← delegate ${if (r.ok) "returned" else "error"} · ${(System.nanoTime() - helperStartedNs) / 1_000_000}ms")
+                    var helperResultKind = "failed"
+                    val r = try {
+                        runHelper(helper, call, step).also { helperResultKind = if (it.ok) "returned" else "error" }
+                    } finally {
+                        onDebug?.invoke("Tool result ← delegate $helperResultKind · ${(System.nanoTime() - helperStartedNs) / 1_000_000}ms")
+                    }
                     addOutput(InputItem.FunctionOutput(call.callId, annotate(Helper.output(r), step, description, r.screen)), r.screen)
                     r.screen?.let { current = it }
                     continue
                 }
                 val toolStartedNs = System.nanoTime()
                 onDebug?.invoke("Tool call → ${call.name} started")
-                val result = executor.execute(call, current)
-                val toolMs = (System.nanoTime() - toolStartedNs) / 1_000_000
-                val resultKind = when {
-                    result.output.startsWith("ERROR") -> "error"
-                    result.output.startsWith("CANCELLED") -> "cancelled"
-                    else -> "returned"
+                var resultKind = "failed"
+                val result = try {
+                    executor.execute(call, current).also {
+                        resultKind = when {
+                            it.output.startsWith("ERROR") -> "error"
+                            it.output.startsWith("CANCELLED") -> "cancelled"
+                            else -> "returned"
+                        }
+                    }
+                } finally {
+                    onDebug?.invoke("Tool result ← ${call.name} $resultKind · ${(System.nanoTime() - toolStartedNs) / 1_000_000}ms")
                 }
-                onDebug?.invoke("Tool result ← ${call.name} $resultKind · ${toolMs}ms")
                 // Debug builds only: arguments and outputs carry typed text, messages and screen contents.
                 if (BuildConfig.DEBUG) {
                     TRACE.info("step=$step call=${call.name} args=${call.argumentsJson.take(300)} -> ${result.output.take(1500).replace('\n', '|')}")
@@ -519,6 +527,7 @@ class AgentLoop(
             interrupted = { steering.pending() },
             random = random,
             onToolResult = { onDebug?.invoke(it) },
+            onModelTiming = { onDebug?.invoke(it) },
         )
     }
 

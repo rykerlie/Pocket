@@ -737,6 +737,21 @@ class AgentLoopTest {
         assertTrue(last.toString(), last.any { it is InputItem.FunctionOutput && it.output == "# Screen\n가짜 (com.x)" })
     }
 
+    @Test fun developerTraceTimesModelRequestsAndToolsWithoutAddingTraceToModelInput() = runTest {
+        val model = FakeModelClient(listOf(tap(), finish()))
+        val trace = mutableListOf<String>()
+        val loop = AgentLoop(
+            model, ToolExecutor(FakeDeviceController(listOf(snap)), FakeUserGate()), SteeringQueue(),
+            onDebug = { trace += it },
+        )
+        loop.run(emptyList(), "t", observeFirst = false).toList()
+        assertTrue(trace.any { it.contains("API request #1") && it.contains("started") })
+        assertTrue(trace.any { it.contains("API request #1") && it.contains("ended in") })
+        assertTrue(trace.any { it.contains("Tool call → tap started") })
+        assertTrue(trace.any { it.contains("Tool result ← tap returned ·") })
+        assertFalse(model.inputs.joinToString(" ").contains("Tool result ←"))
+    }
+
     @Test fun reportsStepTimings() = runTest {
         val model = FakeModelClient(listOf(tap(), finish()))
         val timings = mutableListOf<StepTimings>()

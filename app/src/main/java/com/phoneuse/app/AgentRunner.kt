@@ -155,16 +155,26 @@ class AgentRunner(
 
     private val _streamingText = MutableStateFlow("")
 
-    // The current turn's text as received; [streamingText] shows it without citation marks.
+    // The current turn's text as received; [streamingText] keeps all user-facing deltas for this run visible.
     private var rawStream = ""
+    private var streamBase = ""
 
-    /** The current model turn's reply text while it streams; empty between turns and once the reply is saved. */
+    /** User-facing streamed model text accumulated across all turns in the active run; empty after it is saved. */
     val streamingText: StateFlow<String> = _streamingText.asStateFlow()
 
     private val _liveSteps = MutableStateFlow<List<StepLog>>(emptyList())
 
     /** The current run's step lines so far; cleared together with [streamingText] once the reply is saved. */
     val liveSteps: StateFlow<List<StepLog>> = _liveSteps.asStateFlow()
+
+    private val _diagnostics = MutableStateFlow<List<String>>(emptyList())
+
+    /** Developer-only timing lines, kept in memory only and never added to chat history or model context. */
+    val diagnostics: StateFlow<List<String>> = _diagnostics.asStateFlow()
+
+    private fun publishDiagnostic(line: String) {
+        _diagnostics.value = (_diagnostics.value + line).takeLast(300)
+    }
 
     private val _liveSearches = MutableStateFlow(0)
 
@@ -298,6 +308,7 @@ class AgentRunner(
             runSlot.release(launched) {
                 started.releaseNow()
                 rawStream = ""
+                streamBase = ""
                 _streamingText.value = ""
                 _liveSteps.value = emptyList()
                 _liveSearches.value = 0
@@ -372,6 +383,10 @@ class AgentRunner(
         st.runJob = currentCoroutineContext()[Job]
         // Read once: getters in this very large method trip a D8 register bug (VerifyError on device).
         val msg = RunMessages()
+        val developerDiagnostics = settings.developerDiagnostics.first()
+        _liveSteps.value = emptyList()
+        _liveSearches.value = 0
+        _diagnostics.value = emptyList()
 
         // Shows the overlay; from then on, losing the accessibility service cancels the run as a failure.
         suspend fun engage(): Boolean {
@@ -541,9 +556,18 @@ class AgentRunner(
                 instructions = instructions,
                 onTimings = {
                     Log.i(TAG, "timing ${it.format()}")
-                    overlay.addDebugLine("Timing · ${it.format()}")
+                    if (developerDiagnostics) {
+                        val line = "Timing · ${it.format()}"
+                        overlay.addDebugLine(line)
+                        publishDiagnostic(line)
+                    }
                 },
-                onDebug = { overlay.addDebugLine(it) },
+                onDebug = {
+                    if (developerDiagnostics) {
+                        overlay.addDebugLine(it)
+                        publishDiagnostic(it)
+                    }
+                },
                 helperModel = helperModel,
                 appTips = if (policy.appTips) {
                     { pkg -> AppTips.note(pkg, tips.top(pkg, text, TIPS_PER_APP)) }
@@ -559,18 +583,20 @@ class AgentRunner(
                         st.modelCalls.incrementAndGet()
                         st.earlierSearches += st.turnSearches.size
                         st.turnSearches.clear()
+                        // Keep already-emitted user-facing text visible while the next tool/model turn runs.
+                        streamBase = _streamingText.value
                         rawStream = ""
-                        _streamingText.value = ""
                     }
                     AgentEvent.TextReset -> {
                         st.turnSearches.clear()
                         _liveSearches.value = st.searchCount()
+                        // Discard only this retried model call's fragments, not earlier streamed turns.
                         rawStream = ""
-                        _streamingText.value = ""
+                        _streamingText.value = streamBase
                     }
                     is AgentEvent.TextDelta -> {
                         rawStream += event.text
-                        _streamingText.value = WebSearch.stripMarks(rawStream)
+                        _streamingText.value = WebSearch.stripMarks(streamBase + rawStream)
                     }
                     // Handled before the loop touches the device, so touches are blocked in time.
                     AgentEvent.DeviceUse -> {
@@ -786,6 +812,7 @@ class AgentRunner(
             guarded("usage log") { usage.record(kind, count = calls) }
         }
         rawStream = ""
+        streamBase = ""
         _streamingText.value = ""
         _liveSteps.value = emptyList()
         _liveSearches.value = 0

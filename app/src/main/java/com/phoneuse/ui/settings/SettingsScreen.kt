@@ -147,6 +147,7 @@ fun SettingsScreen(
     account: AccountInfo,
     model: String,
     fast: Boolean,
+    developerDiagnostics: Boolean,
     effort: ReasoningEffort,
     theme: ThemeMode,
     resumeTick: Int,
@@ -248,6 +249,11 @@ fun SettingsScreen(
                 }
                 ValueRow(tr("Default model", "기본 모델"), modelValue, onClick = onOpenModelSheet, first = true)
                 if (ModelProviders.supportsFast(account.mode)) SwitchRow(FAST_MODE_LABEL, tr("Faster answers, uses your plan or credits faster", "답이 빨라지고 요금제나 크레딧을 더 빨리 써요"), fast) { v -> scope.launch { settings.setFastMode(v) } }
+                SwitchRow(
+                    tr("Developer diagnostics", "개발자 진단"),
+                    tr("Show each AI request and tool duration while it runs", "실행 중 AI 요청과 도구별 걸린 시간을 표시해요"),
+                    developerDiagnostics,
+                ) { v -> scope.launch { settings.setDeveloperDiagnostics(v) } }
                 ValueRow(REASONING_EFFORT_LABEL, EFFORT_OPTIONS.first { it.first == effort }.second, onClick = onOpenModelSheet)
                 SwitchRow(tr("Web search", "웹 검색"), tr("Looks things up on the web when needed and shows sources", "필요하면 웹에서 찾아보고 출처를 보여줘요"), webSearch) { v -> scope.launch { settings.setWebSearch(v) } }
                 SwitchRow(tr("Screen control", "화면 제어"), tr("Lets the AI read and control what is on your screen", "AI가 화면을 읽고 조작하는 것을 허용"), screenControl) { v -> scope.launch { settings.setScreenControl(v) } }

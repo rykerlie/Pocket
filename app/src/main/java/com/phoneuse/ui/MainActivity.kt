@@ -426,6 +426,7 @@ private fun AppRoot(
     val model by settings.model.collectAsState(SettingsStore.DEFAULT_MODEL)
     val modelAuto by settings.modelAuto.collectAsState(true)
     val fast by settings.fastMode.collectAsState(SettingsStore.DEFAULT_FAST_MODE)
+    val developerDiagnostics by settings.developerDiagnostics.collectAsState(false)
     val effort by settings.reasoningEffort.collectAsState(ReasoningEffort.MEDIUM)
     val authMode by settings.authMode.collectAsState(null)
     // The chosen provider's presets and, with its key, the models its own endpoint lists.
@@ -668,6 +669,7 @@ private fun AppRoot(
             account = account,
             model = model,
             fast = fast,
+            developerDiagnostics = developerDiagnostics,
             effort = effort,
             theme = theme,
             resumeTick = resumeTick,

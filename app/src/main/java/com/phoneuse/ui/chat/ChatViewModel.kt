@@ -28,6 +28,7 @@ interface ChatRunner {
     val activeConversation: StateFlow<Long?>
     val streamingText: StateFlow<String>
     val liveSteps: StateFlow<List<StepLog>>
+    val diagnostics: StateFlow<List<String>> get() = NO_DIAGNOSTICS
     val card: StateFlow<ChatCard?>
 
     /** Web searches of the current run so far. */
@@ -52,6 +53,7 @@ interface ChatRunner {
 }
 
 private val NO_SEARCHES: StateFlow<Int> = MutableStateFlow(0)
+private val NO_DIAGNOSTICS: StateFlow<List<String>> = MutableStateFlow(emptyList())
 
 internal class AttachmentDraft {
     val files = MutableStateFlow<List<Attachment>>(emptyList())
@@ -65,6 +67,7 @@ fun AgentRunner.asChatRunner(): ChatRunner {
         override val activeConversation = runner.activeConversation
         override val streamingText = runner.streamingText
         override val liveSteps = runner.liveSteps
+        override val diagnostics = runner.diagnostics
         override val liveSearches = runner.liveSearches
         override val card = runner.chatGate.card
         override fun send(conversationId: Long?, text: String, fromCard: Boolean, attachments: List<Attachment>) =
@@ -106,6 +109,7 @@ class ChatViewModel(
     val activeConversation: StateFlow<Long?> get() = runner.activeConversation
     val streamingText: StateFlow<String> get() = runner.streamingText
     val liveSteps: StateFlow<List<StepLog>> get() = runner.liveSteps
+    val diagnostics: StateFlow<List<String>> get() = runner.diagnostics
     val liveSearches: StateFlow<Int> get() = runner.liveSearches
     val card: StateFlow<ChatCard?> get() = runner.card
 

@@ -10,19 +10,19 @@ class StepTimingsTest {
             tools = listOf("tap"), toolMs = 820, settleMs = 410, settle = "quiet", readMs = 95, screenChars = 3412,
         )
         assertEquals(
-            "step=3 model=2140ms ttfb=310ms out=1650ms in=8123tok/23000ch | tap 820ms settle=410ms(quiet) read=95ms screen=3412ch",
+            "Step 3 · model 2140ms · first response event 310ms · first model output 1650ms · input 8123 tokens / 23000 chars · tools tap 820ms · UI settle 410ms (quiet) · screen read 95ms · screen text 3412 chars",
             t.format(),
         )
     }
 
     @Test fun formatsAnswerOnlyStepWithoutToolPart() {
         val t = StepTimings(step = 1, modelMs = 900, inputChars = 5000)
-        assertEquals("step=1 model=900ms in=5000ch", t.format())
+        assertEquals("Step 1 · model 900ms · input 5000 chars", t.format())
     }
 
     @Test fun formatsSeveralToolsAndUnknownSettle() {
         val t = StepTimings(step = 2, modelMs = 1, tools = listOf("get_screen", "finish"), toolMs = 40, readMs = 30, screenChars = 10)
-        assertEquals("step=2 model=1ms in=0ch | get_screen+finish 40ms settle=0ms read=30ms screen=10ch", t.format())
+        assertEquals("Step 2 · model 1ms · input 0 chars · tools get_screen + finish 40ms · UI settle 0ms · screen read 30ms · screen text 10 chars", t.format())
     }
 
     @Test fun toolClockAccumulatesAndResets() {

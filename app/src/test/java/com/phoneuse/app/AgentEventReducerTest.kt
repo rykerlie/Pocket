@@ -30,7 +30,7 @@ class AgentEventReducerTest {
         val second = reduce(first, AgentEvent.TextDelta(", then tap Settings."))
         assertEquals("I’ll check the screen, then tap Settings.", second.liveText)
         assertEquals("", reduce(second, AgentEvent.TextReset).liveText)
-        assertEquals("", reduce(second, AgentEvent.Thinking).liveText)
+        assertEquals("I’ll check the screen, then tap Settings.", reduce(second, AgentEvent.Thinking).liveText)
     }
 
     @Test fun usageLeavesStateUnchanged() {

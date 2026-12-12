@@ -55,6 +55,8 @@ class Helper(private val model: ModelClient, private val executor: ToolExecutor)
         random: kotlin.random.Random = kotlin.random.Random.Default,
         /** UI-only timing, never added to the helper or main-model context. */
         onToolResult: suspend (String) -> Unit = {},
+        /** UI-only duration for each helper-model API request. */
+        onModelTiming: suspend (String) -> Unit = {},
     ): Result {
         val start = executor.observe()
         var current = start.screen
@@ -74,6 +76,8 @@ class Helper(private val model: ModelClient, private val executor: ToolExecutor)
             }
             // Told before its last call, so what it collected is reported instead of lost at the step limit.
             if (step == maxSteps && maxSteps > 1) input += InputItem.UserText(LAST_STEP)
+            val modelStartedNs = System.nanoTime()
+            onModelTiming("Helper AI API request #$step → ${model.javaClass.simpleName.ifBlank { "Model API" }} started")
             val turn = try {
                 ModelRetry.call(random = random) { model.next(INSTRUCTIONS, input, tools) }
             } catch (e: CancellationException) {
@@ -81,6 +85,8 @@ class Helper(private val model: ModelClient, private val executor: ToolExecutor)
             } catch (e: ModelException) {
                 available = false
                 return Result(false, "helper unavailable (${e.message}); do this yourself", current, scrolls, step - 1)
+            } finally {
+                onModelTiming("Helper AI API request #$step ← finished in ${(System.nanoTime() - modelStartedNs) / 1_000_000}ms")
             }
             turn.usage?.let { onUsage(it) }
             input += turn.reasoning

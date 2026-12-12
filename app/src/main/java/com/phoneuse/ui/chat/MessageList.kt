@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -115,6 +116,7 @@ fun MessageList(
     onOpenMemory: () -> Unit = {},
     /** The card the unfolded result pane shows (PaneCard.key); it is not repeated in the conversation. */
     paneCardKey: String? = null,
+    diagnostics: List<String> = emptyList(),
 ) {
     val onCardAction = rememberCardActionRunner(onCardPrompt)
     // Prompt buttons work only on the newest card of their kind (CardStaleness).
@@ -126,8 +128,8 @@ fun MessageList(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.Bottom),
     ) {
-        if (live) {
-            item(key = "live") { LiveAnswer(streaming, liveSteps, liveSearches) }
+        if (live || liveSteps.isNotEmpty() || diagnostics.isNotEmpty()) {
+            item(key = "live") { LiveAnswer(streaming, liveSteps, liveSearches, diagnostics, active = live) }
         }
         items(messages.asReversed(), key = { it.id }) { m ->
             when (m.role) {
@@ -508,11 +510,11 @@ private fun StepLines(steps: List<StepLog>, modifier: Modifier = Modifier) {
 
 /** Streamed assistant updates and action progress, kept inside a bounded, expandable card. */
 @Composable
-private fun LiveAnswer(streaming: String, steps: List<StepLog>, searches: Int) {
+private fun LiveAnswer(streaming: String, steps: List<StepLog>, searches: Int, diagnostics: List<String>, active: Boolean) {
     var open by rememberSaveable { mutableStateOf(true) }
-    val hasDetails = streaming.isNotBlank() || steps.isNotEmpty() || searches > 0
+    val hasDetails = streaming.isNotBlank() || steps.isNotEmpty() || searches > 0 || diagnostics.isNotEmpty()
     val liveScroll = rememberScrollState()
-    LaunchedEffect(streaming.length, steps.size, searches) { liveScroll.animateScrollTo(liveScroll.maxValue) }
+    LaunchedEffect(streaming.length, steps.size, searches, diagnostics.size) { liveScroll.animateScrollTo(liveScroll.maxValue) }
     val shape = RoundedCornerShape(14.dp)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (hasDetails) {
@@ -533,9 +535,10 @@ private fun LiveAnswer(streaming: String, steps: List<StepLog>, searches: Int) {
                 ) {
                     AgentDot()
                     Spacer(Modifier.width(10.dp))
-                    val title = steps.lastOrNull()?.text?.let { tr("Working · $it", "작업 중 · $it") }
-                        ?: if (searches > 0) tr("Searching", "검색 중")
-                        else tr("Live update", "실시간 진행")
+                    val title = if (!active) tr("Developer diagnostics", "개발자 진단") else
+                        steps.lastOrNull()?.text?.let { tr("Working · $it", "작업 중 · $it") }
+                            ?: if (searches > 0) tr("Searching", "검색 중")
+                            else tr("Live update", "실시간 진행")
                     Text(title, Modifier.weight(1f), fontSize = 13.5.sp, color = pu.liveText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.width(8.dp))
                     if (steps.isNotEmpty()) Text("${steps.size}", style = MonoStyle, fontSize = 12.5.sp, color = pu.liveText.copy(alpha = 0.8f))
@@ -553,11 +556,30 @@ private fun LiveAnswer(streaming: String, steps: List<StepLog>, searches: Int) {
                         if (searches > 0) SearchLine(searches)
                         if (streaming.isNotBlank()) MarkdownText(Markdown.withoutOpenLink(streaming), Modifier.fillMaxWidth(), color = pu.text2)
                         if (steps.isNotEmpty()) StepLines(steps)
+                        if (diagnostics.isNotEmpty()) DeveloperDiagnosticsBox(diagnostics)
                     }
                 }
             }
         }
-        if (streaming.isBlank()) ThinkingDots()
+        if (active && streaming.isBlank()) ThinkingDots()
+    }
+}
+
+@Composable
+private fun DeveloperDiagnosticsBox(lines: List<String>) {
+    val scroll = rememberScrollState()
+    LaunchedEffect(lines.size) { scroll.animateScrollTo(scroll.maxValue) }
+    val shape = RoundedCornerShape(10.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(pu.liveBg.copy(alpha = 0.88f)).border(1.dp, pu.liveBorder, shape).padding(9.dp),
+    ) {
+        Text(tr("Developer diagnostics · UI only", "개발자 진단 · 화면 전용"), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = pu.liveText)
+        Spacer(Modifier.height(4.dp))
+        Column(Modifier.fillMaxWidth().heightIn(max = 190.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            lines.takeLast(300).forEach { line ->
+                Text(line, fontSize = 10.5.sp, lineHeight = 13.sp, color = pu.text2, fontFamily = FontFamily.Monospace)
+            }
+        }
     }
 }
 

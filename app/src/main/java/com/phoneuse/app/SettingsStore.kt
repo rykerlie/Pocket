@@ -80,6 +80,9 @@ class SettingsStore internal constructor(
     val model: Flow<String> = store.data.map { ModelProviders.chosenModel(it, modeOf(it)) }
     /** Fast mode (priority tier); on until the user turns it off. */
     val fastMode: Flow<Boolean> = store.data.map { it[FAST_MODE] ?: DEFAULT_FAST_MODE }
+
+    /** Show UI-only AI request and tool timing diagnostics while a run is active. */
+    val developerDiagnostics: Flow<Boolean> = store.data.map { it[DEVELOPER_DIAGNOSTICS] ?: false }
     val reasoningEffort: Flow<ReasoningEffort> = store.data.map { prefs ->
         prefs[REASONING]?.let { s -> ReasoningEffort.entries.firstOrNull { it.name == s } } ?: ReasoningEffort.MEDIUM
     }
@@ -308,6 +311,10 @@ class SettingsStore internal constructor(
         store.edit { it[FAST_MODE] = v }
     }
 
+    suspend fun setDeveloperDiagnostics(v: Boolean) {
+        store.edit { it[DEVELOPER_DIAGNOSTICS] = v }
+    }
+
     suspend fun setReasoningEffort(v: ReasoningEffort) {
         store.edit { it[REASONING] = v.name }
     }
@@ -463,6 +470,7 @@ class SettingsStore internal constructor(
         private val AUTH_MODE = stringPreferencesKey("auth_mode")
         private val COMPATIBLE_BASE_URL = stringPreferencesKey("compatible_base_url")
         private val FAST_MODE = booleanPreferencesKey("fast_mode")
+        private val DEVELOPER_DIAGNOSTICS = booleanPreferencesKey("developer_diagnostics")
         private val REASONING = stringPreferencesKey("reasoning_effort")
         private val THEME = stringPreferencesKey("theme_mode")
         private val WEB_SEARCH = booleanPreferencesKey("web_search")
