@@ -37,6 +37,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -164,6 +165,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
                 onDraftChange = { draft.value = it },
                 focusClears = clears,
                 onStop = { onStop() },
+                onToggleSeeThrough = { toggleSeeThrough() },
                 onSubmit = { card ->
                     shown && !closing && card == state.value.card && draft.submit { text ->
                         submitDockText(card, text, onCardResult, onSteer)
@@ -258,6 +260,16 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
 
 
     /** False while the user drives the phone themselves (hand-off). */
+    /** UI-only run diagnostics; never passed into model input or persisted in chat history. */
+    fun addDebugLine(line: String) {
+        if (line.isBlank()) return
+        state.update { it.copy(traceLines = (it.traceLines + line).takeLast(MAX_DEBUG_LINES)) }
+    }
+
+    fun toggleSeeThrough() {
+        state.update { it.copy(seeThrough = !it.seeThrough) }
+    }
+
     override fun setBlocking(enabled: Boolean) = onMain {
         blocking = enabled
         applyState()
@@ -559,6 +571,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         const val APPLIED_TIMEOUT_MS = 400L
         /** How long a touch mark stays on screen. */
         const val TOUCH_MARK_MS = 700L
+        const val MAX_DEBUG_LINES = 120
         const val DOCK_BASE_FLAGS = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
         val NonCancellableMain = Dispatchers.Main + kotlinx.coroutines.NonCancellable
     }

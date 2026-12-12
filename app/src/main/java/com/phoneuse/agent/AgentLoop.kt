@@ -127,6 +127,8 @@ class AgentLoop(
     private val appTips: (suspend (packageName: String) -> String?)? = null,
     /** Receives each step's [StepTimings] (logged to logcat by the app); null = not measured. */
     private val onTimings: ((StepTimings) -> Unit)? = null,
+    /** UI-only runtime diagnostics. This callback is never written into model input or chat history. */
+    private val onDebug: ((String) -> Unit)? = null,
     /** The fast helper model behind `delegate`; null = the tool is not offered and the main model does everything. */
     helperModel: ModelClient? = null,
     /**
@@ -288,6 +290,7 @@ class AgentLoop(
         }
 
         var step = 0
+        var apiCallNumber = 0
         // The screen of the last step may still change (see Speculation); the next model call watches it.
         var watch: ScreenWatch? = null
         var overflowRetried = false
@@ -302,6 +305,10 @@ class AgentLoop(
             var restarts = 0
             var turn: ModelTurn
             while (true) {
+                val apiNumber = ++apiCallNumber
+                val apiStartedNs = System.nanoTime()
+                val apiName = model.javaClass.simpleName.ifBlank { "Model API" }
+                onDebug?.invoke("API request #$apiNumber → $apiName started")
                 val next = try {
                     streamTurn(input, watch.takeIf { restarts < Speculation.MAX_RESTARTS })
                 } catch (e: Overflow) {
@@ -309,6 +316,8 @@ class AgentLoop(
                     if (overflowRetried || !compact(MIN_KEEP_STEPS)) throw Fail(ModelRetry.message(e.error))
                     overflowRetried = true
                     continue
+                } finally {
+                    onDebug?.invoke("API request #$apiNumber ← ended in ${(System.nanoTime() - apiStartedNs) / 1_000_000}ms")
                 }
                 if (next != null) {
                     turn = next
@@ -401,12 +410,24 @@ class AgentLoop(
                         addOutput(InputItem.FunctionOutput(call.callId, HELPER_DOWN), null)
                         continue
                     }
+                    val helperStartedNs = System.nanoTime()
+                    onDebug?.invoke("Tool call → delegate started")
                     val r = runHelper(helper, call, step)
+                    onDebug?.invoke("Tool result ← delegate ${if (r.ok) "returned" else "error"} · ${(System.nanoTime() - helperStartedNs) / 1_000_000}ms")
                     addOutput(InputItem.FunctionOutput(call.callId, annotate(Helper.output(r), step, description, r.screen)), r.screen)
                     r.screen?.let { current = it }
                     continue
                 }
+                val toolStartedNs = System.nanoTime()
+                onDebug?.invoke("Tool call → ${call.name} started")
                 val result = executor.execute(call, current)
+                val toolMs = (System.nanoTime() - toolStartedNs) / 1_000_000
+                val resultKind = when {
+                    result.output.startsWith("ERROR") -> "error"
+                    result.output.startsWith("CANCELLED") -> "cancelled"
+                    else -> "returned"
+                }
+                onDebug?.invoke("Tool result ← ${call.name} $resultKind · ${toolMs}ms")
                 // Debug builds only: arguments and outputs carry typed text, messages and screen contents.
                 if (BuildConfig.DEBUG) {
                     TRACE.info("step=$step call=${call.name} args=${call.argumentsJson.take(300)} -> ${result.output.take(1500).replace('\n', '|')}")
@@ -490,10 +511,14 @@ class AgentLoop(
         emit(AgentEvent.Acting(tr("Quick helper: ${task.take(60)}", "빠른 도우미: ${task.take(60)}")))
         return helper.run(
             task, doneWhen, steps,
-            onAction = { c, screen -> emit(AgentEvent.Acting("⚡ " + describe(c, screen))) },
+            onAction = { c, screen ->
+                onDebug?.invoke("Helper tool call → ${c.name} started")
+                emit(AgentEvent.Acting("⚡ " + describe(c, screen)))
+            },
             onUsage = { u -> emit(AgentEvent.Usage(step, u.inputTokens, u.outputTokens, 0)) },
             interrupted = { steering.pending() },
             random = random,
+            onToolResult = { onDebug?.invoke(it) },
         )
     }
 

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -29,6 +30,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -69,6 +72,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -158,6 +162,7 @@ fun DockContent(
     onDraftChange: (TextFieldValue) -> Unit,
     focusClears: Int,
     onStop: () -> Unit,
+    onToggleSeeThrough: () -> Unit,
     onSubmit: (DockCard?) -> Boolean,
     onCardResult: (id: Long, result: String) -> Unit,
     onInputFocus: (Boolean) -> Unit,
@@ -232,7 +237,7 @@ fun DockContent(
                 .fillMaxWidth()
                 .shadow(16.dp, shape, ambientColor = Color(0x2E14161A), spotColor = Color(0x2E14161A))
                 .clip(shape)
-                .background(if (card == null) c.surface.copy(alpha = 0.96f) else c.surface)
+                .background(if (card == null) c.surface.copy(alpha = if (state.seeThrough) 0.42f else 0.96f) else c.surface)
                 .border(1.dp, border, shape)
                 .padding(
                     start = if (card == null) 12.dp else 16.dp,
@@ -258,8 +263,9 @@ fun DockContent(
                 )
             }
             if (card == null) {
-                StatusHeader(state.phase, onStop)
+                StatusHeader(state.phase, state.seeThrough, onToggleSeeThrough, onStop)
                 LiveUpdateBox(state.liveText)
+                RunTraceBox(state.traceLines)
                 LogLines(state)
                 input(tr("Add instruction…", "지시 추가…"), false)
                 Row(
@@ -286,7 +292,7 @@ fun DockContent(
 }
 
 @Composable
-private fun StatusHeader(phase: AgentPhase, onStop: () -> Unit) {
+private fun StatusHeader(phase: AgentPhase, seeThrough: Boolean, onToggleSeeThrough: () -> Unit, onStop: () -> Unit) {
     val c = pu
     val live = phase == AgentPhase.THINKING || phase == AgentPhase.ACTING
     Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -303,6 +309,14 @@ private fun StatusHeader(phase: AgentPhase, onStop: () -> Unit) {
             fontSize = 14.5.sp,
             fontWeight = FontWeight.Medium,
             color = c.text,
+        )
+        Text(
+            if (seeThrough) "◑" else "◐",
+            Modifier
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+                .clickable(role = Role.Button, onClickLabel = if (seeThrough) tr("Make panel opaque", "패널 불투명하게") else tr("Make panel transparent", "패널 반투명하게"), onClick = onToggleSeeThrough),
+            fontSize = 19.sp,
+            color = c.textSub,
         )
         Row(
             Modifier
@@ -337,9 +351,28 @@ private fun StatusDot(live: Boolean) {
 }
 
 @Composable
+private fun RunTraceBox(lines: List<String>) {
+    if (lines.isEmpty()) return
+    val scroll = rememberScrollState()
+    LaunchedEffect(lines.size) { scroll.animateScrollTo(scroll.maxValue) }
+    val shape = RoundedCornerShape(10.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(pu.liveBg.copy(alpha = 0.88f)).border(1.dp, pu.liveBorder, shape).padding(9.dp),
+    ) {
+        Text(tr("Run log · UI only", "실행 로그 · 화면 전용"), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = pu.liveText)
+        Spacer(Modifier.height(4.dp))
+        Column(Modifier.fillMaxWidth().heightIn(max = 170.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            lines.takeLast(120).forEach { line ->
+                Text(line, fontSize = 10.5.sp, lineHeight = 13.sp, color = pu.text2, fontFamily = FontFamily.Monospace)
+            }
+        }
+    }
+}
+
+@Composable
 private fun LiveUpdateBox(text: String) {
     if (text.isBlank()) return
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(true) }
     val shape = RoundedCornerShape(12.dp)
     Column(
         Modifier
@@ -367,7 +400,7 @@ private fun LiveUpdateBox(text: String) {
             fontSize = 12.5.sp,
             lineHeight = 17.sp,
             color = pu.text2,
-            maxLines = if (expanded) 8 else 2,
+            maxLines = if (expanded) 12 else 2,
             overflow = TextOverflow.Ellipsis,
         )
     }

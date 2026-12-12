@@ -37,8 +37,24 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
 
     @Volatile
     private var overlayGate: OverlayUserGate? = null
+    private var debugStartedAt = android.os.SystemClock.elapsedRealtime()
+    private val pendingDebug = ArrayList<String>()
 
     val active: Boolean get() = overlay != null
+
+    /** UI-only timing entry; no diagnostic line is added to any model input or conversation. */
+    fun addDebugLine(line: String) {
+        val row = "+${(android.os.SystemClock.elapsedRealtime() - debugStartedAt).coerceAtLeast(0)}ms  $line"
+        val manager = synchronized(pendingDebug) {
+            overlay.also {
+                if (it == null) {
+                    if (pendingDebug.size >= 120) pendingDebug.removeAt(0)
+                    pendingDebug.add(row)
+                }
+            }
+        }
+        manager?.addDebugLine(row)
+    }
 
     /** Routes cards here while engaged; [RoutingUserGate] only calls it then. */
     val gate: UserGate = object : UserGate {
@@ -84,6 +100,11 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
         manager.onSteer = onSteer
         manager.state.value = AgentUiState(AgentPhase.THINKING, listOf(firstLine), null)
         manager.setBlocking(true)
+        synchronized(pendingDebug) {
+            pendingDebug.forEach(manager::addDebugLine)
+            pendingDebug.clear()
+        }
+        manager.addDebugLine("+${(android.os.SystemClock.elapsedRealtime() - debugStartedAt).coerceAtLeast(0)}ms  Screen takeover started; touch lock enabled")
         return try {
             manager.show(conversationId)
             true

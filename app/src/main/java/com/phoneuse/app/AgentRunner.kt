@@ -539,7 +539,11 @@ class AgentRunner(
                 },
                 queue,
                 instructions = instructions,
-                onTimings = { Log.i(TAG, "timing ${it.format()}") },
+                onTimings = {
+                    Log.i(TAG, "timing ${it.format()}")
+                    overlay.addDebugLine("Timing · ${it.format()}")
+                },
+                onDebug = { overlay.addDebugLine(it) },
                 helperModel = helperModel,
                 appTips = if (policy.appTips) {
                     { pkg -> AppTips.note(pkg, tips.top(pkg, text, TIPS_PER_APP)) }

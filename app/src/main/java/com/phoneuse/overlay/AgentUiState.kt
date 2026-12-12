@@ -21,6 +21,10 @@ data class AgentUiState(
     val card: DockCard? = null,
     /** Streamed assistant update shown in the chat and takeover dock; not private model reasoning. */
     val liveText: String = "",
+    /** UI-only diagnostics. Never serialized to history or sent to a model. */
+    val traceLines: List<String> = emptyList(),
+    /** Makes the dock background translucent; the touch blocker remains fully active. */
+    val seeThrough: Boolean = false,
 )
 
 /** Sends to the displayed question or running task. A refused submission stays in the composer. */

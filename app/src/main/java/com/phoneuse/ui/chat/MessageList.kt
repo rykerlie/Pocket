@@ -510,6 +510,8 @@ private fun StepLines(steps: List<StepLog>, modifier: Modifier = Modifier) {
 private fun LiveAnswer(streaming: String, steps: List<StepLog>, searches: Int) {
     var open by rememberSaveable { mutableStateOf(true) }
     val hasDetails = streaming.isNotBlank() || steps.isNotEmpty() || searches > 0
+    val liveScroll = rememberScrollState()
+    LaunchedEffect(streaming.length, steps.size, searches) { liveScroll.animateScrollTo(liveScroll.maxValue) }
     val shape = RoundedCornerShape(14.dp)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (hasDetails) {
@@ -543,7 +545,7 @@ private fun LiveAnswer(streaming: String, steps: List<StepLog>, searches: Int) {
                         Modifier
                             .fillMaxWidth()
                             .heightIn(max = 240.dp)
-                            .verticalScroll(rememberScrollState())
+                            .verticalScroll(liveScroll)
                             .padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -554,7 +556,7 @@ private fun LiveAnswer(streaming: String, steps: List<StepLog>, searches: Int) {
                 }
             }
         }
-        ThinkingDots()
+        if (streaming.isBlank()) ThinkingDots()
     }
 }
 

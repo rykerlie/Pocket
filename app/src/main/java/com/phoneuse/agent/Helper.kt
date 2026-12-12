@@ -53,6 +53,8 @@ class Helper(private val model: ModelClient, private val executor: ToolExecutor)
         onUsage: suspend (Usage) -> Unit,
         interrupted: () -> Boolean = { false },
         random: kotlin.random.Random = kotlin.random.Random.Default,
+        /** UI-only timing, never added to the helper or main-model context. */
+        onToolResult: suspend (String) -> Unit = {},
     ): Result {
         val start = executor.observe()
         var current = start.screen
@@ -105,7 +107,14 @@ class Helper(private val model: ModelClient, private val executor: ToolExecutor)
                 continue
             }
             onAction(call, current)
+            val actionStarted = System.nanoTime()
             val result = executor.execute(call, current, fromHelper = true)
+            val kind = when {
+                result.output.startsWith("ERROR") -> "error"
+                result.output.startsWith("CANCELLED") -> "cancelled"
+                else -> "returned"
+            }
+            onToolResult("Helper tool ${call.name} $kind · ${(System.nanoTime() - actionStarted) / 1_000_000}ms")
             var out = result.output
             result.screen?.let { screen ->
                 // Only the newest screen stays in full, as in the main loop; a revisit says so.
