@@ -43,7 +43,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          ./gradlew testDebugUnitTest --tests 'com.phoneuse.chat.ChatExportTest' --tests 'com.phoneuse.agent.AgentLoopTest.developerTraceTimesModelRequestsAndToolsWithoutAddingTraceToModelInput' --tests 'com.phoneuse.agent.StepTimingsTest' --tests 'com.phoneuse.agent.ToolSpecsPinTest' --tests 'com.phoneuse.agent.ToolExecutorTest.directionalSwipeWorksOnGamesAndCanvasScreens' --tests 'com.phoneuse.agent.ToolExecutorTest.directionalSwipeRejectsImpossibleEndpoints' --tests 'com.phoneuse.app.AgentEventReducerTest' --no-daemon --max-workers=1 --stacktrace 2>&1 | tee /tmp/pocket-test.log
+          ./gradlew testDebugUnitTest --tests 'com.phoneuse.chat.ChatExportTest' --tests 'com.phoneuse.agent.AgentLoopTest.developerTraceTimesModelRequestsAndToolsWithoutAddingTraceToModelInput' --tests 'com.phoneuse.agent.AgentPromptTest' --tests 'com.phoneuse.agent.StepTimingsTest' --tests 'com.phoneuse.agent.ToolSpecsPinTest' --tests 'com.phoneuse.agent.ToolExecutorTest.directionalSwipeWorksOnGamesAndCanvasScreens' --tests 'com.phoneuse.agent.ToolExecutorTest.directionalSwipeRejectsImpossibleEndpoints' --tests 'com.phoneuse.app.AgentEventReducerTest' --no-daemon --max-workers=1 --stacktrace 2>&1 | tee /tmp/pocket-test.log
 
       - name: Publish test failure details
         if: failure()
@@ -87,8 +87,8 @@ jobs:
           DIAGNOSTIC="$(printf '%s' "$VERIFY_OUTPUT" | tr '\n' ' ' | cut -c1-500)"
           echo "::notice title=APK checks::package=$PACKAGE; versionCode=$VERSION_CODE; versionName=$VERSION; signer SHA-256=$CERT; $DIAGNOSTIC"
           test "$PACKAGE" = 'com.phoneuse'
-          test "$VERSION_CODE" = '23'
-          test "$VERSION" = '0.0.23'
+          test "$VERSION_CODE" = '24'
+          test "$VERSION" = '0.0.24'
           test "$CERT" = '51976ef1e91f699cf39639ace8bbe9e9757fdc4e04139c5ebe28bc469f54f70d'
 
       - name: Publish direct APK download
@@ -97,18 +97,18 @@ jobs:
         shell: bash
         run: |
           APK='app/build/outputs/apk/debug/app-debug.apk'
-          RELEASE_APK='OpenPhoneUse-v0.0.23.apk'
+          RELEASE_APK='OpenPhoneUse-v0.0.24.apk'
           cp "$APK" "$RELEASE_APK"
-          gh release create v0.0.23 "$RELEASE_APK" \
+          gh release create v0.0.24 "$RELEASE_APK" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
-            --title 'OpenPhoneUse 0.0.23' \
-            --notes 'Pocket 0.0.23: developer diagnostics show assistant text and structured tool calls sent to the app; UI-only, not included in model context.'
+            --title 'OpenPhoneUse 0.0.24' \
+            --notes 'Pocket 0.0.24: developer mode narrates each tool action in user-facing text and shows all assistant text and tool calls in UI-only diagnostics.'
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OpenPhoneUse-v0.0.23
+          name: OpenPhoneUse-v0.0.24
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
