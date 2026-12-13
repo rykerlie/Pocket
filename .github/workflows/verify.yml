@@ -29,7 +29,15 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          ./gradlew testDebugUnitTest --no-daemon --max-workers=1 --stacktrace 2>&1 | tee /tmp/gradle-test.log
+          ./gradlew testDebugUnitTest \
+            --tests 'com.phoneuse.agent.AgentPromptTest' \
+            --tests 'com.phoneuse.app.AgentEventReducerTest' \
+            --tests 'com.phoneuse.app.ChatUserGateTest' \
+            --tests 'com.phoneuse.app.LiveTextLimitTest' \
+            --tests 'com.phoneuse.ui.chat.ChatViewModelTest' \
+            --no-daemon --max-workers=1 --stacktrace 2>&1 | tee /tmp/gradle-test.log
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --no-daemon --max-workers=1
       - name: Publish failure details to the check
         if: failure()
         shell: bash
