@@ -26,4 +26,34 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
       - name: Run unit tests
-        run: ./gradlew testDebugUnitTest --no-daemon --max-workers=1 --stacktrace
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew testDebugUnitTest --no-daemon --max-workers=1 --stacktrace 2>&1 | tee /tmp/gradle-test.log
+      - name: Publish failure details to the check
+        if: failure()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import glob
+          import html
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          log = Path('/tmp/gradle-test.log')
+          if log.exists():
+              lines = log.read_text(errors='replace').splitlines()
+              relevant = [line for line in lines if line.startswith('e: ') or line.startswith('w: ') or
+                          'What went wrong:' in line or 'Execution failed for task' in line or
+                          line.startswith('FAILURE:') or line.startswith('> Task') and 'FAILED' in line]
+              for line in relevant[-30:]:
+                  print('::error title=Gradle output::' + line[:1000])
+          for report in glob.glob('app/build/test-results/testDebugUnitTest/*.xml'):
+              root = ET.parse(report).getroot()
+              for case in root.iter('testcase'):
+                  for failure in list(case):
+                      if failure.tag in ('failure', 'error'):
+                          detail = (failure.get('message', '') + ' ' + (failure.text or '')).strip()
+                          label = f"{case.get('classname', '')}.{case.get('name', '')}: "
+                          print('::error title=Unit test failure::' + html.unescape(label + detail).replace('\n', ' ')[:2000])
+          PY
