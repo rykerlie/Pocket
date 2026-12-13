@@ -648,7 +648,7 @@ class AgentRunner(
                                     if (optionsText.isBlank()) "" else "\n\nAvailable answers:\n$optionsText",
                             )),
                             emptyList(),
-                        ).text.trim()
+                        ).text?.trim().orEmpty()
                     } ?: return@setAnswerPredictor null
                     prediction.take(2_000).takeUnless { it.isBlank() || it.trim().equals("ASK_USER", ignoreCase = true) || it.trim().startsWith("ASK_USER.", ignoreCase = true) }
                 }
