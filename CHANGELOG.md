@@ -4,6 +4,14 @@ All notable changes to OpenPhoneUse are listed here, newest first. The format fo
 
 ## [Unreleased]
 
+## [0.0.27] - 2026-12-10
+
+- Run another chat while one is active. The secondary run can use non-screen tools but cannot read or control the phone screen.
+- Add per-chat Goal Mode, with persistent goal instructions and verifiable success checks.
+- Add a configurable second AI answerer that predicts likely replies to assistant questions.
+- Show available live assistant updates in an expandable thinking panel, cap previews at 64,000 characters, and keep box-boundary scrolling inside the box.
+- Let automatic memory save reusable lessons from the assistant's own failed approaches while keeping third-party content out of memory.
+
 ## [0.0.13] - 2026-12-10
 
 - When screen capture is disabled, the agent no longer receives `get_screen` or `screenshot` tools, and calls to either are rejected before screen access.

@@ -25,6 +25,18 @@ jobs:
           cache: gradle
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
+      - name: Restore stable debug signing key
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        shell: bash
+        run: |
+          if [[ -z "$DEBUG_KEYSTORE_BASE64" ]]; then
+            echo 'DEBUG_KEYSTORE_BASE64 repository secret is missing.' >&2
+            exit 1
+          fi
+          mkdir -p "$HOME/.android"
+          printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
       - name: Run unit tests
         shell: bash
         run: |
@@ -38,6 +50,13 @@ jobs:
             --no-daemon --max-workers=1 --stacktrace 2>&1 | tee /tmp/gradle-test.log
       - name: Build debug APK
         run: ./gradlew assembleDebug --no-daemon --max-workers=1
+      - name: Upload installable debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenPhoneUse-v0.0.27
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
       - name: Publish failure details to the check
         if: failure()
         shell: bash
