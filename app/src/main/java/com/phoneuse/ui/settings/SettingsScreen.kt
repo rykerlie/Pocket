@@ -37,6 +37,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -183,6 +184,8 @@ fun SettingsScreen(
     var deleteAllDialog by remember { mutableStateOf(false) }
     var styleDialog by remember { mutableStateOf(false) }
     var aboutDialog by remember { mutableStateOf(false) }
+    var answererPromptDialog by remember { mutableStateOf(false) }
+    var answererPromptDraft by remember { mutableStateOf("") }
     var choice by rememberSaveable { mutableStateOf<Choice?>(null) }
     var permissionsOpen by rememberSaveable { mutableStateOf(false) }
     var licensesOpen by rememberSaveable { mutableStateOf(false) }
@@ -204,6 +207,8 @@ fun SettingsScreen(
     val dictationWait by settings.dictationWaitSeconds.collectAsState(SettingsStore.DEFAULT_DICTATION_WAIT_SECONDS)
     val readAloud by settings.readAloud.collectAsState(false)
     val screenContent by settings.screenContent.collectAsState(ScreenContent.ALL)
+    val secondAnswerer by settings.secondAnswerer.collectAsState(false)
+    val secondAnswererPrompt by settings.secondAnswererPrompt.collectAsState(SettingsStore.DEFAULT_SECOND_ANSWERER_PROMPT)
 
     if (permissionsOpen) {
         BackHandler { permissionsOpen = false }
@@ -256,6 +261,12 @@ fun SettingsScreen(
                 ) { v -> scope.launch { settings.setDeveloperDiagnostics(v) } }
                 ValueRow(REASONING_EFFORT_LABEL, EFFORT_OPTIONS.first { it.first == effort }.second, onClick = onOpenModelSheet)
                 SwitchRow(tr("Web search", "웹 검색"), tr("Looks things up on the web when needed and shows sources", "필요하면 웹에서 찾아보고 출처를 보여줘요"), webSearch) { v -> scope.launch { settings.setWebSearch(v) } }
+                SwitchRow(
+                    tr("Second AI answerer", "두 번째 AI 답변자"),
+                    tr("Predicts your likely answer when the assistant asks a question", "AI가 질문하면 내가 할 법한 답을 예측해요"),
+                    secondAnswerer,
+                ) { v -> scope.launch { settings.setSecondAnswerer(v) } }
+                SubRow(tr("Answerer prompt", "답변자 프롬프트"), tr("Configure how the second AI predicts", "두 번째 AI의 예측 방식 설정"), onClick = { answererPromptDraft = secondAnswererPrompt; answererPromptDialog = true })
                 SwitchRow(tr("Screen control", "화면 제어"), tr("Lets the AI read and control what is on your screen", "AI가 화면을 읽고 조작하는 것을 허용"), screenControl) { v -> scope.launch { settings.setScreenControl(v) } }
                 SubRow(tr("Tone and name", "말투와 호칭"), styleSummary(memory.personalization), onClick = { styleDialog = true })
                 SubRow(
@@ -423,6 +434,32 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { themeDialog = false }) { Text(tr("Close", "닫기"), color = c.text) }
+            },
+        )
+    }
+    if (answererPromptDialog) {
+        AlertDialog(
+            onDismissRequest = { answererPromptDialog = false },
+            containerColor = c.surface,
+            title = { Text(tr("Second AI answerer prompt", "두 번째 AI 답변 프롬프트"), color = c.text) },
+            text = {
+                OutlinedTextField(
+                    value = answererPromptDraft,
+                    onValueChange = { answererPromptDraft = it.take(SettingsStore.MAX_SECOND_ANSWERER_PROMPT_CHARS) },
+                    minLines = 4,
+                    maxLines = 8,
+                    label = { Text(tr("Instructions", "지시사항")) },
+                    supportingText = { Text("${answererPromptDraft.length}/${SettingsStore.MAX_SECOND_ANSWERER_PROMPT_CHARS}") },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch { settings.setSecondAnswererPrompt(answererPromptDraft) }
+                    answererPromptDialog = false
+                }) { Text(tr("Save", "저장"), color = c.text) }
+            },
+            dismissButton = {
+                TextButton(onClick = { answererPromptDialog = false }) { Text(tr("Cancel", "취소"), color = c.text) }
             },
         )
     }

@@ -87,6 +87,26 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun anotherConversationCanStartParallelRunWhileMainRunnerIsBusy() = runTest(UnconfinedTestDispatcher()) {
+        val repo = InMemoryChatRepository()
+        val primary = FakeRunner(repo, backgroundScope)
+        val secondary = FakeRunner(repo, backgroundScope)
+        val vm = ChatViewModel(repo, primary, backgroundScope, parallelRunner = secondary)
+        val first = repo.createConversation("first")
+        val second = repo.createConversation("second")
+        primary.running.value = true
+        primary.activeConversation.value = first
+        vm.select(second)
+
+        assertTrue(vm.send("work on second"))
+        advanceUntilIdle()
+        assertTrue("primary run remains active", primary.running.value)
+        assertTrue("second run is dispatched independently", secondary.running.value)
+        assertEquals(first, primary.activeConversation.value)
+        assertEquals(second, secondary.activeConversation.value)
+    }
+
+    @Test
     fun sendWithoutConversationCreatesOne() = runTest(UnconfinedTestDispatcher()) {
         val (_, runner, vm) = setup()
         assertNull(vm.current.value)

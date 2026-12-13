@@ -31,6 +31,28 @@ class ChatUserGateTest {
     }
 
     @Test
+    fun secondAnswererPredictionIsSubmittedAutomatically() = runTest {
+        val gate = ChatUserGate()
+        gate.setAnswerPredictor { ask -> "likely answer: ${ask.options.first()}" }
+        val asked = async { gate.ask("Which?", listOf("Option A", "Option B")) }
+        advanceUntilIdle()
+        assertEquals("likely answer: Option A", asked.await())
+        assertNull(gate.card.value)
+    }
+
+    @Test
+    fun secondAnswererCanDeferToTheUser() = runTest {
+        val gate = ChatUserGate()
+        gate.setAnswerPredictor { "ASK_USER" }
+        val asked = async { gate.ask("Which?", listOf("A", "B")) }
+        advanceUntilIdle()
+        val card = gate.card.value as ChatCard.Ask
+        assertTrue(asked.isActive)
+        gate.answer(card.id, "B")
+        assertEquals("B", asked.await())
+    }
+
+    @Test
     fun confirmTrueOnAllow() = runTest {
         val gate = ChatUserGate()
         val allowed = async { gate.confirm(RiskCategory.MONEY, "결제 1만원") }

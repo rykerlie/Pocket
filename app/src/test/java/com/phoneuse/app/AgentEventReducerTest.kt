@@ -4,6 +4,8 @@ import com.phoneuse.agent.AgentEvent
 import com.phoneuse.overlay.AgentPhase
 import com.phoneuse.overlay.AgentUiState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentEventReducerTest {
@@ -38,6 +40,16 @@ class AgentEventReducerTest {
         assertEquals("I’ll check the screen, then tap Settings.", second.liveText)
         assertEquals("", reduce(second, AgentEvent.TextReset).liveText)
         assertEquals("I’ll check the screen, then tap Settings.", reduce(second, AgentEvent.Thinking).liveText)
+    }
+
+    @Test fun streamedUpdateStopsAtCapAndMarksTruncation() {
+        val full = reduce(start, AgentEvent.TextDelta("x".repeat(64_000)))
+        assertEquals(64_000, full.liveText.length)
+        assertFalse(full.liveTruncated)
+        val capped = reduce(full, AgentEvent.TextDelta("more"))
+        assertEquals(64_000, capped.liveText.length)
+        assertTrue(capped.liveTruncated)
+        assertFalse(reduce(capped, AgentEvent.TextReset).liveTruncated)
     }
 
     @Test fun usageLeavesStateUnchanged() {

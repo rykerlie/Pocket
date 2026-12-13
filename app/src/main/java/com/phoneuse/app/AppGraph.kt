@@ -40,6 +40,7 @@ object AppGraph {
     lateinit var chats: ChatRepository
         private set
     lateinit var runner: AgentRunner
+    lateinit var parallelRunner: AgentRunner
         private set
     lateinit var usage: UsageStore
         private set
@@ -134,6 +135,7 @@ object AppGraph {
             log = { android.util.Log.w("Connectors", it) },
         )
         runner = AgentRunner(app, settings, http, chats, uiVisible, usage, memories, memories, SqliteConversationSearch(app), connectors)
+        parallelRunner = runner.nonScreenRunner()
         // A run the previous process died in left its question unanswered: say so in that conversation.
         val startedAt = System.currentTimeMillis()
         scope.launch {

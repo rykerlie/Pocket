@@ -32,6 +32,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -264,7 +268,7 @@ fun DockContent(
             }
             if (card == null) {
                 StatusHeader(state.phase, state.seeThrough, onToggleSeeThrough, onStop)
-                LiveUpdateBox(state.liveText)
+                LiveUpdateBox(state.liveText, state.liveTruncated)
                 RunTraceBox(state.traceLines)
                 LogLines(state)
                 input(tr("Add instruction…", "지시 추가…"), false)
@@ -370,9 +374,19 @@ private fun RunTraceBox(lines: List<String>) {
 }
 
 @Composable
-private fun LiveUpdateBox(text: String) {
+private fun LiveUpdateBox(text: String, truncated: Boolean = false) {
     if (text.isBlank()) return
     var expanded by remember { mutableStateOf(true) }
+    val scroll = rememberScrollState()
+    val eatAtBoundary = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+                Offset(0f, available.y)
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+                Velocity(0f, available.y)
+        }
+    }
     val shape = RoundedCornerShape(12.dp)
     Column(
         Modifier
@@ -383,7 +397,7 @@ private fun LiveUpdateBox(text: String) {
             .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
         Text(
-            tr("Live update", "실시간 진행") + if (expanded) "  ⌄" else "  ›",
+            tr("Live update", "실시간 진행") + (if (truncated) " · 64k cap" else "") + (if (expanded) "  ⌄" else "  ›"),
             Modifier
                 .fillMaxWidth()
                 .clickable(role = Role.Button, onClickLabel = if (expanded) tr("Collapse update", "진행 접기") else tr("Expand update", "진행 펼치기")) { expanded = !expanded },
@@ -393,14 +407,15 @@ private fun LiveUpdateBox(text: String) {
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text,
+            text + if (truncated) "\n\n" + tr("Live preview capped at 64,000 characters.", "실시간 미리보기는 64,000자에서 멈췄어요.") else "",
             Modifier
                 .fillMaxWidth()
+                .then(if (expanded) Modifier.heightIn(max = 180.dp).verticalScroll(scroll).nestedScroll(eatAtBoundary) else Modifier)
                 .clickable(role = Role.Button, onClickLabel = if (expanded) tr("Collapse update", "진행 접기") else tr("Expand update", "진행 펼치기")) { expanded = !expanded },
             fontSize = 12.5.sp,
             lineHeight = 17.sp,
             color = pu.text2,
-            maxLines = if (expanded) 12 else 2,
+            maxLines = if (expanded) Int.MAX_VALUE else 2,
             overflow = TextOverflow.Ellipsis,
         )
     }

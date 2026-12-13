@@ -122,6 +122,7 @@ fun MessageList(
     /** The card the unfolded result pane shows (PaneCard.key); it is not repeated in the conversation. */
     paneCardKey: String? = null,
     diagnostics: List<DeveloperDiagnostic> = emptyList(),
+    streamTruncated: Boolean = false,
 ) {
     val onCardAction = rememberCardActionRunner(onCardPrompt)
     // Prompt buttons work only on the newest card of their kind (CardStaleness).
@@ -134,7 +135,7 @@ fun MessageList(
         verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.Bottom),
     ) {
         if (live || liveSteps.isNotEmpty() || diagnostics.isNotEmpty()) {
-            item(key = "live") { LiveAnswer(streaming, liveSteps, liveSearches, diagnostics, active = live) }
+            item(key = "live") { LiveAnswer(streaming, liveSteps, liveSearches, diagnostics, streamTruncated, active = live) }
         }
         items(messages.asReversed(), key = { it.id }) { m ->
             when (m.role) {
@@ -520,9 +521,9 @@ private fun StepLines(steps: List<StepLog>, modifier: Modifier = Modifier) {
 
 /** Streamed assistant updates and action progress, kept inside a bounded, expandable card. */
 @Composable
-private fun LiveAnswer(streaming: String, steps: List<StepLog>, searches: Int, diagnostics: List<DeveloperDiagnostic>, active: Boolean) {
+private fun LiveAnswer(streaming: String, steps: List<StepLog>, searches: Int, diagnostics: List<DeveloperDiagnostic>, streamTruncated: Boolean, active: Boolean) {
     var open by rememberSaveable { mutableStateOf(true) }
-    val hasDetails = streaming.isNotBlank() || steps.isNotEmpty() || searches > 0 || diagnostics.isNotEmpty()
+    val hasDetails = streaming.isNotBlank() || steps.isNotEmpty() || searches > 0 || diagnostics.isNotEmpty() || streamTruncated
     val liveScroll = rememberScrollState()
     var followLiveTail by rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(liveScroll) {
@@ -533,7 +534,7 @@ private fun LiveAnswer(streaming: String, steps: List<StepLog>, searches: Int, d
         }
     }
     val diagnosticContentVersion = diagnostics.sumOf { it.verbatim?.length ?: it.summary.length }
-    LaunchedEffect(streaming.length, steps.size, searches, diagnostics.size, diagnosticContentVersion, followLiveTail) {
+    LaunchedEffect(streaming.length, steps.size, searches, diagnostics.size, diagnosticContentVersion, streamTruncated, followLiveTail) {
         if (followLiveTail) {
             withFrameNanos { }
             liveScroll.animateScrollTo(liveScroll.maxValue)
@@ -580,6 +581,13 @@ private fun LiveAnswer(streaming: String, steps: List<StepLog>, searches: Int, d
                         ) {
                             if (searches > 0) SearchLine(searches)
                             if (streaming.isNotBlank()) MarkdownText(Markdown.withoutOpenLink(streaming), Modifier.fillMaxWidth(), color = pu.text2)
+                            if (streamTruncated) {
+                                Text(
+                                    tr("Live preview capped at 64,000 characters; the complete final reply is kept below.", "실시간 미리보기는 64,000자에서 멈췄어요. 완성된 답변은 아래에 전부 보관돼요."),
+                                    Modifier.clip(RoundedCornerShape(8.dp)).background(pu.accentSoft).padding(horizontal = 9.dp, vertical = 6.dp),
+                                    fontSize = 11.sp, color = pu.accentText,
+                                )
+                            }
                             if (steps.isNotEmpty()) StepLines(steps)
                             if (diagnostics.isNotEmpty()) DeveloperDiagnosticsBox(diagnostics) { followLiveTail = it }
                         }

@@ -2,7 +2,12 @@ package com.phoneuse.app
 
 import com.phoneuse.agent.UserGate
 import com.phoneuse.risk.RiskCategory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.selects.onAwait
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,6 +50,11 @@ class ChatUserGate(
     /** The asking run's conversation, stamped on each card. */
     private val conversationId: () -> Long? = { null },
 ) : UserGate {
+    @Volatile private var answerPredictor: (suspend (ChatCard.Ask) -> String?)? = null
+
+    fun setAnswerPredictor(predictor: (suspend (ChatCard.Ask) -> String?)?) {
+        answerPredictor = predictor
+    }
     private val mutex = Mutex()
     private val _card = MutableStateFlow<ChatCard?>(null)
     val card: StateFlow<ChatCard?> = _card.asStateFlow()
@@ -71,8 +81,34 @@ class ChatUserGate(
     private suspend fun request(makeCard: (Long) -> ChatCard): String = mutex.withLock {
         val request = Pending(++nextId, CompletableDeferred())
         pending = request
-        _card.value = makeCard(request.id)
+        val card = makeCard(request.id)
+        _card.value = card
         try {
+            if (card is ChatCard.Ask) {
+                val predictor = answerPredictor
+                if (predictor != null) coroutineScope {
+                    val prediction = async {
+                        try {
+                            predictor(card)?.trim()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                    try {
+                        val first = select<String?> {
+                            request.answer.onAwait { it }
+                            prediction.onAwait { it }
+                        }
+                        if (!first.isNullOrBlank() && !first.equals("ASK_USER", ignoreCase = true)) {
+                            request.answer.complete(first)
+                        }
+                    } finally {
+                        prediction.cancel()
+                    }
+                }
+            }
             request.answer.await()
         } finally {
             if (pending?.id == request.id) pending = null

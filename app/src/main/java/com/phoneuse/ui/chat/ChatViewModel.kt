@@ -12,6 +12,7 @@ import com.phoneuse.chat.StepLog
 import com.phoneuse.chat.DeveloperDiagnostic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -30,6 +31,7 @@ interface ChatRunner {
     val streamingText: StateFlow<String>
     val liveSteps: StateFlow<List<StepLog>>
     val diagnostics: StateFlow<List<DeveloperDiagnostic>> get() = NO_DIAGNOSTICS
+    val streamTruncated: StateFlow<Boolean> get() = NO_TRUNCATED
     val card: StateFlow<ChatCard?>
 
     /** Web searches of the current run so far. */
@@ -55,6 +57,10 @@ interface ChatRunner {
 
 private val NO_SEARCHES: StateFlow<Int> = MutableStateFlow(0)
 private val NO_DIAGNOSTICS: StateFlow<List<DeveloperDiagnostic>> = MutableStateFlow(emptyList())
+private val NO_TRUNCATED: StateFlow<Boolean> = MutableStateFlow(false)
+private val NO_RUNNING: StateFlow<Boolean> = MutableStateFlow(false)
+private val NO_ACTIVE: StateFlow<Long?> = MutableStateFlow(null)
+private val NO_CARD: StateFlow<ChatCard?> = MutableStateFlow(null)
 
 internal class AttachmentDraft {
     val files = MutableStateFlow<List<Attachment>>(emptyList())
@@ -69,6 +75,7 @@ fun AgentRunner.asChatRunner(): ChatRunner {
         override val streamingText = runner.streamingText
         override val liveSteps = runner.liveSteps
         override val diagnostics = runner.diagnostics
+        override val streamTruncated = runner.streamTruncated
         override val liveSearches = runner.liveSearches
         override val card = runner.chatGate.card
         override fun send(conversationId: Long?, text: String, fromCard: Boolean, attachments: List<Attachment>) =
@@ -93,6 +100,8 @@ class ChatViewModel(
     /** Conversations the user deleted (their asks.json entries go too). */
     private val onDeleted: (Set<Long>) -> Unit = {},
     private val onDraftMoved: (from: Long?, to: Long) -> Unit = { _, _ -> },
+    /** Optional second isolated runner; it never receives screen access. */
+    private val parallelRunner: ChatRunner? = null,
 ) {
     private val _current = MutableStateFlow<Long?>(null)
 
@@ -106,22 +115,66 @@ class ChatViewModel(
         .flatMapLatest { id -> if (id == null) flowOf(emptyList()) else repo.messages(id) }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    val running: StateFlow<Boolean> get() = runner.running
-    val activeConversation: StateFlow<Long?> get() = runner.activeConversation
-    val streamingText: StateFlow<String> get() = runner.streamingText
-    val liveSteps: StateFlow<List<StepLog>> get() = runner.liveSteps
-    val diagnostics: StateFlow<List<DeveloperDiagnostic>> get() = runner.diagnostics
-    val liveSearches: StateFlow<Int> get() = runner.liveSearches
-    val card: StateFlow<ChatCard?> get() = runner.card
+    private fun runners(): List<ChatRunner> = listOfNotNull(runner, parallelRunner)
+
+    private fun runnerFor(id: Long?): ChatRunner =
+        if (id == null && following.value) followingRunner?.takeIf { it.running.value } ?: activeRunner()
+        else runners().firstOrNull { it.running.value && it.activeConversation.value == id }
+            ?: runners().firstOrNull { !it.running.value } ?: runner
+
+    private fun ownerOf(card: ChatCard): ChatRunner =
+        runners().firstOrNull { it.card.value == card } ?: runnerFor(card.conversationId)
+
+    private fun activeRunner(): ChatRunner = runners().firstOrNull { it.running.value } ?: runner
+
+    private fun runStatus(r: ChatRunner?): Flow<Pair<Boolean, Long?>> =
+        if (r == null) flowOf(false to null) else combine(r.running, r.activeConversation) { isRunning, id -> isRunning to id }
+
+    private val primaryStatus = runStatus(runner)
+    private val parallelStatus = runStatus(parallelRunner)
+
+    private val selectedRunner: StateFlow<ChatRunner> = if (parallelRunner == null) {
+        MutableStateFlow(runner)
+    } else {
+        combine(
+            _current, runner.running, runner.activeConversation,
+            parallelRunner.running, parallelRunner.activeConversation,
+        ) { current, pRunning, pId, sRunning, sId ->
+            when {
+                current != null && sRunning && sId == current -> parallelRunner
+                current != null && pRunning && pId == current -> runner
+                current == null && sRunning -> parallelRunner
+                current == null && pRunning -> runner
+                !pRunning -> runner
+                else -> parallelRunner
+            }
+        }.stateIn(scope, SharingStarted.Eagerly, runner)
+    }
+
+    val running: StateFlow<Boolean> = parallelRunner?.let {
+        combine(runner.running, it.running) { primary, secondary -> primary || secondary }
+            .stateIn(scope, SharingStarted.Eagerly, runner.running.value || it.running.value)
+    } ?: runner.running
+    val activeConversation: StateFlow<Long?> = parallelRunner?.let { other ->
+        combine(runner.running, runner.activeConversation, other.running, other.activeConversation) { pRun, pId, sRun, sId ->
+            when { pRun -> pId; sRun -> sId; else -> pId ?: sId }
+        }.stateIn(scope, SharingStarted.Eagerly, runner.activeConversation.value ?: other.activeConversation.value)
+    } ?: runner.activeConversation
+    val streamingText: StateFlow<String> = selectedRunner.flatMapLatest { it.streamingText }.stateIn(scope, SharingStarted.Eagerly, "")
+    val liveSteps: StateFlow<List<StepLog>> = selectedRunner.flatMapLatest { it.liveSteps }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val diagnostics: StateFlow<List<DeveloperDiagnostic>> = selectedRunner.flatMapLatest { it.diagnostics }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val streamTruncated: StateFlow<Boolean> = selectedRunner.flatMapLatest { it.streamTruncated }.stateIn(scope, SharingStarted.Eagerly, false)
+    val liveSearches: StateFlow<Int> = selectedRunner.flatMapLatest { it.liveSearches }.stateIn(scope, SharingStarted.Eagerly, 0)
+    val card: StateFlow<ChatCard?> = selectedRunner.flatMapLatest { it.card }.stateIn(scope, SharingStarted.Eagerly, null)
 
     /**
      * True while a run of the shown conversation has not stored its reply yet, i.e. the in-progress
      * answer should be drawn. The runner keeps running briefly after saving the reply; that tail is excluded.
      */
-    val live: StateFlow<Boolean> =
-        combine(runner.running, runner.activeConversation, _current, messages) { running, active, current, msgs ->
-            running && current != null && active == current && msgs.lastOrNull()?.role == MessageRole.USER
-        }.stateIn(scope, SharingStarted.Eagerly, false)
+    val live: StateFlow<Boolean> = combine(primaryStatus, parallelStatus, _current, messages) { primary, secondary, current, msgs ->
+        current != null && msgs.lastOrNull()?.role == MessageRole.USER &&
+            ((primary.first && primary.second == current) || (secondary.first && secondary.second == current))
+    }.stateIn(scope, SharingStarted.Eagerly, false)
 
     private val attachmentDrafts = mutableMapOf<Long?, AttachmentDraft>()
 
@@ -149,6 +202,7 @@ class ChatViewModel(
 
     /** Set when a send started a new conversation; the screen follows it once the runner has created it. */
     private val following = MutableStateFlow(false)
+    @Volatile private var followingRunner: ChatRunner? = null
     @Volatile private var staleActive: Long? = null
 
     /**
@@ -170,10 +224,9 @@ class ChatViewModel(
      * Whether the in-progress run belongs to the shown conversation: it runs there, or this screen is the
      * new chat that started it and its conversation does not exist yet. Stop and steering apply only then.
      */
-    val runningHere: StateFlow<Boolean> =
-        combine(runner.running, runner.activeConversation, _current, following) { running, active, current, follow ->
-            isHere(running, active, current, follow)
-        }.stateIn(scope, SharingStarted.Eagerly, false)
+    val runningHere: StateFlow<Boolean> = combine(primaryStatus, parallelStatus, _current, following) { primary, secondary, current, follow ->
+        isHere(primary.first, primary.second, current, follow) || isHere(secondary.first, secondary.second, current, follow)
+    }.stateIn(scope, SharingStarted.Eagerly, false)
 
     private fun isHere(running: Boolean, active: Long?, current: Long?, follow: Boolean) =
         running && (if (current == null) follow else active == current)
@@ -182,9 +235,11 @@ class ChatViewModel(
      * The question card of the run shown here, or null; a card of another conversation's run (or a routine's) is
      * never drawn here or answered from this composer: the "working in another chat" banner leads to it.
      */
-    val cardHere: StateFlow<ChatCard?> =
-        combine(runner.card, _current) { card, current -> card?.takeIf { it.belongsTo(current) } }
-            .stateIn(scope, SharingStarted.Eagerly, null)
+    val cardHere: StateFlow<ChatCard?> = combine(
+        runner.card, parallelRunner?.card ?: NO_CARD, _current,
+    ) { mainCard, secondCard, current ->
+        secondCard?.takeIf { it.belongsTo(current) } ?: mainCard?.takeIf { it.belongsTo(current) }
+    }.stateIn(scope, SharingStarted.Eagerly, null)
 
     /** Whether the screen is following a new conversation it started (kept across activity recreation). */
     val followingNew: StateFlow<Boolean> = following.asStateFlow()
@@ -205,8 +260,9 @@ class ChatViewModel(
         staleActive = stale
         moveDraftOnFollow = moveDraft
         following.value = true
-        follow(runner.activeConversation.value)
-        if (!runner.running.value) following.value = false
+        followingRunner = runners().firstOrNull { it.running.value && it.activeConversation.value != stale }
+        follow(activeConversation.value)
+        if (!running.value) following.value = false
     }
 
     init {
@@ -215,9 +271,9 @@ class ChatViewModel(
         scope.launch {
             combine(repo.conversations(), _current) { list, shown -> shown?.takeIf { s -> list.none { it.id == s } } }
                 .collect { gone ->
-                    if (gone == null || runner.activeConversation.value == gone) return@collect
+                    if (gone == null || runners().any { it.activeConversation.value == gone }) return@collect
                     // A run sent from here moves to a new conversation by itself (see [moved]).
-                    if (sentTo == gone && runner.running.value) return@collect
+                    if (sentTo == gone && runners().any { it.running.value }) return@collect
                     if (_current.value == gone) newChat()
                 }
         }
@@ -234,10 +290,31 @@ class ChatViewModel(
                 } else if (sawRunning) {
                     sawRunning = false
                     follow(runner.activeConversation.value)
-                    // A run that ended without creating a conversation must not leave a stale follow behind.
-                    following.value = false
-                    typedAsk = null
-                    sentTo = null
+                    if (parallelRunner?.running?.value != true) {
+                        following.value = false
+                        followingRunner = null
+                        typedAsk = null
+                        sentTo = null
+                    }
+                }
+            }
+        }
+        parallelRunner?.let { other ->
+            scope.launch { other.activeConversation.collect { id -> follow(id); moved(id) } }
+            scope.launch {
+                var sawOther = false
+                other.running.collect { isRunning ->
+                    if (isRunning) sawOther = true
+                    else if (sawOther) {
+                        sawOther = false
+                        follow(other.activeConversation.value)
+                        if (!runner.running.value) {
+                            following.value = false
+                            followingRunner = null
+                            typedAsk = null
+                            sentTo = null
+                        }
+                    }
                 }
             }
         }
@@ -261,6 +338,7 @@ class ChatViewModel(
     private fun follow(active: Long?) {
         if (!following.value || active == null || active == staleActive) return
         following.value = false
+        followingRunner = null
         typedAsk?.let { text ->
             typedAsk = null
             onTypedAsk(text, active)
@@ -284,31 +362,32 @@ class ChatViewModel(
         val draft = attachmentDraft().files
         val files = draft.value
         if (t.isEmpty() && files.isEmpty()) return false
-        val open = runner.card.value
-        if (files.isNotEmpty() && (open != null || runner.running.value)) return false
+        val target = _current.value
+        val open = runners().firstNotNullOfOrNull { it.card.value?.takeIf { card -> card.belongsTo(target) } }
+        if (files.isNotEmpty() && open != null) return false
         return when {
-            // Only a question of the run shown here; elsewhere the text is a steer or stays in the composer.
-            open is ChatCard.Ask && open.belongsTo(_current.value) -> runner.answer(open.id, t)
-            // Only the run shown here can be steered; text typed elsewhere stays in the composer.
-            runner.running.value -> {
-                val here = isHere(true, runner.activeConversation.value, _current.value, following.value)
-                here && runner.steer(t)
-            }
+            open is ChatCard.Ask -> ownerOf(open).answer(open.id, t)
             else -> {
-                val target = _current.value
+                val here = runnerFor(target).takeIf {
+                    it.running.value && isHere(true, it.activeConversation.value, target, following.value)
+                }
+                if (here != null) return if (files.isEmpty()) here.steer(t) else false
+                val available = runners().firstOrNull { !it.running.value } ?: return false
                 if (target == null) {
-                    staleActive = runner.activeConversation.value
+                    staleActive = activeConversation.value
                     moveDraftOnFollow = true
                     following.value = true
+                    followingRunner = available
                     typedAsk = t.takeIf { it.isNotEmpty() }
                 }
                 if (target != null) sentTo = target
-                runner.send(target, t, attachments = files).also { started ->
+                available.send(target, t, attachments = files).also { started ->
                     if (started) {
                         draft.value -= files.toSet()
                     } else {
                         sentTo = null
                         following.value = false
+                        followingRunner = null
                         typedAsk = null
                     }
                 }
@@ -322,8 +401,9 @@ class ChatViewModel(
      */
     fun sendCardPrompt(text: String): Boolean {
         val target = _current.value ?: return false
-        if (runner.running.value || runner.card.value != null) return false
-        return runner.send(target, text, fromCard = true)
+        val available = runners().firstOrNull { !it.running.value } ?: return false
+        if (runners().any { it.card.value?.belongsTo(target) == true }) return false
+        return available.send(target, text, fromCard = true)
     }
 
     /**
@@ -331,13 +411,15 @@ class ChatViewModel(
      * card-originated like [sendCardPrompt]. Refused (false) while any run is going.
      */
     fun startCardPrompt(text: String): Boolean {
-        if (runner.running.value || runner.card.value != null) return false
+        val available = runners().firstOrNull { !it.running.value } ?: return false
+        if (runners().any { it.card.value != null }) return false
         _current.value = null
-        staleActive = runner.activeConversation.value
+        staleActive = activeConversation.value
         moveDraftOnFollow = false
         following.value = true
+        followingRunner = available
         typedAsk = null
-        return runner.send(null, text, fromCard = true).also { started -> if (!started) following.value = false }
+        return available.send(null, text, fromCard = true).also { started -> if (!started) { following.value = false; followingRunner = null } }
     }
 
     /**
@@ -347,21 +429,28 @@ class ChatViewModel(
      */
     fun startTyped(text: String): Boolean {
         val t = text.trim()
-        if (t.isEmpty() || runner.running.value || runner.card.value != null) return false
+        val available = runners().firstOrNull { !it.running.value } ?: return false
+        if (t.isEmpty() || runners().any { it.card.value != null }) return false
         _current.value = null
-        staleActive = runner.activeConversation.value
+        staleActive = activeConversation.value
         moveDraftOnFollow = false
         following.value = true
+        followingRunner = available
         typedAsk = null
-        return runner.send(null, t).also { started -> if (!started) following.value = false }
+        return available.send(null, t).also { started -> if (!started) { following.value = false; followingRunner = null } }
     }
 
-    fun answer(cardId: Long, text: String) = runner.answer(cardId, text)
+    fun answer(cardId: Long, text: String): Boolean =
+        runnerFor(_current.value).let { currentRunner ->
+            if (currentRunner.card.value?.id == cardId) currentRunner.answer(cardId, text)
+            else runners().firstOrNull { it.card.value?.id == cardId }?.answer(cardId, text) ?: false
+        }
 
-    fun stop() = runner.stop()
+    fun stop() = runnerFor(_current.value).stop()
 
     fun newChat() {
         following.value = false
+        followingRunner = null
         typedAsk = null
         sentTo = null
         _current.value = null
@@ -369,6 +458,7 @@ class ChatViewModel(
 
     fun select(id: Long) {
         following.value = false
+        followingRunner = null
         typedAsk = null
         sentTo = null
         _current.value = id
@@ -376,7 +466,7 @@ class ChatViewModel(
 
     /** Deletes a conversation; a run inside it is stopped, and the screen falls back to a new chat. */
     fun delete(id: Long) {
-        if (runner.running.value && runner.activeConversation.value == id) runner.stop()
+        runners().filter { it.running.value && it.activeConversation.value == id }.forEach { it.stop() }
         if (_current.value == id) newChat()
         attachmentDrafts.remove(id)
         scope.launch {
@@ -391,7 +481,7 @@ class ChatViewModel(
         attachmentDrafts.keys.removeAll { it != null }
         scope.launch {
             // The run ends (and makes its last writes) before anything is deleted.
-            if (runner.running.value) runner.stopAndWait()
+            runners().filter { it.running.value }.forEach { it.stopAndWait() }
             val ids = repo.conversations().first().map { it.id }
             for (id in ids) repo.delete(id)
             if (ids.isNotEmpty()) onDeleted(ids.toSet())

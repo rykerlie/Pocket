@@ -79,6 +79,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
@@ -141,6 +142,8 @@ class AgentRunner(
     private val conversationSearch: ConversationSearch,
     /** Connected MCP servers and Google; their tools are added to each run. */
     private val connectors: Connectors? = null,
+    /** Secondary conversation runners are permanently barred from screen read/control tools. */
+    private val screenAllowed: Boolean = true,
 ) {
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Default +
@@ -148,6 +151,12 @@ class AgentRunner(
     )
     private val mainHandler = Handler(Looper.getMainLooper())
     private val runSlot = RunSlot()
+
+    /** A separate state-isolated runner for a second conversation; screen tools are disabled in that instance. */
+    fun nonScreenRunner(): AgentRunner = AgentRunner(
+        context, settings, http, chats, uiVisible, usage, memories, tips, conversationSearch, connectors,
+        screenAllowed = false,
+    )
     val running: StateFlow<Boolean> = runSlot.running
 
     private val _activeConversation = MutableStateFlow<Long?>(null)
@@ -156,8 +165,10 @@ class AgentRunner(
     val activeConversation: StateFlow<Long?> = _activeConversation.asStateFlow()
 
     private val _streamingText = MutableStateFlow("")
+    private val _streamTruncated = MutableStateFlow(false)
+    val streamTruncated: StateFlow<Boolean> = _streamTruncated.asStateFlow()
 
-    // The current turn's text as received; [streamingText] keeps all user-facing deltas for this run visible.
+    // The current turn's text as received; bounded so a very long response cannot grow memory without limit.
     private var rawStream = ""
     private var streamBase = ""
 
@@ -326,6 +337,7 @@ class AgentRunner(
             finishing = false
             runSource = source
             _currentTask.value = text.trim()
+            _streamTruncated.value = false
             val o = OverlaySession(onStop = { stop() }, onSteer = { steer(it) })
             overlay = o
             session = o
@@ -347,6 +359,7 @@ class AgentRunner(
                 rawStream = ""
                 streamBase = ""
                 _streamingText.value = ""
+                _streamTruncated.value = false
                 _liveSteps.value = emptyList()
                 _liveSearches.value = 0
             }
@@ -404,6 +417,7 @@ class AgentRunner(
                     runJob,
                 )
             }
+            chatGate.setAnswerPredictor(null)
         }
     }
 
@@ -421,7 +435,7 @@ class AgentRunner(
         // Read once: getters in this very large method trip a D8 register bug (VerifyError on device).
         val msg = RunMessages()
         val developerDiagnostics = settings.developerDiagnostics.first()
-        val screenControlEnabled = settings.screenControl.first()
+        val screenControlEnabled = screenAllowed && settings.screenControl.first()
         _liveSteps.value = emptyList()
         _liveSearches.value = 0
         _diagnostics.value = emptyList()
@@ -443,7 +457,8 @@ class AgentRunner(
         }
 
         try {
-            val firstId = conversationId ?: chats.createConversation(Attachment.title(text, attachments, TITLE_CHARS))
+            val firstId = conversationId ?: chats.createConversation(Attachment.title(text, attachments, TITLE_CHARS)
+            ).also { ChatGoalStore.promoteDraft(context, it) }
             st.conversation = firstId
             _activeConversation.value = firstId
             // One image budget per request: this message's photos first, then the newest earlier ones
@@ -499,7 +514,10 @@ class AgentRunner(
             // Built from settings only (not from where the message came from): a card run's instructions and
             // tools match a typed run's, and remember is refused there instead. Toggling memory, web search
             // or a connector failing still changes them, and costs that message its cache hit.
-            val instructions = AgentPrompt.build(personalization, policy.inject, policy.offerRemember, settings.webSearch.first())
+            val goal = ChatGoalStore.load(context, id).takeIf { it.enabled }?.text
+            val instructions = AgentPrompt.build(
+                personalization, policy.inject, policy.offerRemember, settings.webSearch.first(), goal = goal,
+            )
             val memoryNote = AgentPrompt.memoryNote(chosen, policy.inject)
             val title = chats.conversations().first().firstOrNull { it.id == id }?.title
             st.runTitle = title
@@ -617,6 +635,26 @@ class AgentRunner(
             )
             steps = st.runSteps
             steering = queue
+            val answererOn = settings.secondAnswerer.first()
+            if (answererOn) {
+                val answererPrompt = settings.secondAnswererPrompt.first()
+                chatGate.setAnswerPredictor { ask ->
+                    val optionsText = ask.options.take(12).mapIndexed { index, option -> "${index + 1}. $option" }.joinToString("\n")
+                    val prediction = withTimeoutOrNull(15_000) {
+                        model.next(
+                            answererPrompt + "\n\nReturn exactly ASK_USER if a likely answer cannot be inferred from the user's request. Never invent consent, credentials, personal facts, or a high-impact choice.",
+                            listOf(com.phoneuse.model.InputItem.UserText(
+                                "User's current request:\n${text.take(8_000)}\n\nAssistant's question:\n${ask.question.take(2_000)}" +
+                                    if (optionsText.isBlank()) "" else "\n\nAvailable answers:\n$optionsText",
+                            )),
+                            emptyList(),
+                        ).text.trim()
+                    } ?: return@setAnswerPredictor null
+                    prediction.take(2_000).takeUnless { it.isBlank() || it.trim().equals("ASK_USER", ignoreCase = true) || it.trim().startsWith("ASK_USER.", ignoreCase = true) }
+                }
+            } else {
+                chatGate.setAnswerPredictor(null)
+            }
             loop.run(history, message.text, observeFirst = source == Source.ASSIST, images = message.images, attached = attachments.isNotEmpty(), note = memoryNote).collect { event ->
                 when (event) {
                     AgentEvent.Thinking -> {
@@ -637,9 +675,11 @@ class AgentRunner(
                         _streamingText.value = streamBase
                     }
                     is AgentEvent.TextDelta -> {
-                        rawStream += event.text
+                        val appended = LiveTextLimit.append(streamBase + rawStream, event.text)
+                        rawStream = appended.text.removePrefix(streamBase)
+                        if (appended.truncated) _streamTruncated.value = true
                         if (developerDiagnostics) appendModelTextChunk(event.text)
-                        _streamingText.value = WebSearch.stripMarks(streamBase + rawStream)
+                        _streamingText.value = WebSearch.stripMarks(appended.text)
                     }
                     // Handled before the loop touches the device, so touches are blocked in time.
                     AgentEvent.DeviceUse -> {
@@ -884,6 +924,7 @@ class AgentRunner(
         rawStream = ""
         streamBase = ""
         _streamingText.value = ""
+        _streamTruncated.value = false
         _liveSteps.value = emptyList()
         _liveSearches.value = 0
         // A run from the chat that operated another app brings the chat back, showing the reply.

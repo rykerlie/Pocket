@@ -46,6 +46,8 @@ class AgentPromptTest {
         // Auto-remember, only from what the user says; and the web-search hint.
         assertTrue(AgentPrompt.AUTO_REMEMBER in prompt)
         assertTrue(AgentPrompt.NO_THIRD_PARTY_MEMORY in prompt)
+        assertTrue("failed approach" in prompt)
+        assertTrue("reusable lesson" in prompt)
         assertTrue(AgentPrompt.WEB_SEARCH_HINT in prompt)
         assertFalse(AgentPrompt.WEB_SEARCH_HINT in AgentPrompt.build(p, memoryOn = true, autoRemember = true, webSearch = false))
 
@@ -69,6 +71,16 @@ class AgentPromptTest {
         assertTrue("detailed enough, key point first" in plain)
         assertTrue("App language: Korean" in plain)
         assertTrue(plain.contains(AgentPrompt.INSTRUCTIONS))
+    }
+
+    @Test fun goalModeAddsPersistentGoalAndSuccessChecksWithoutFixedAnswerFormat() {
+        val prompt = AgentPrompt.build(Personalization(), memoryOn = false, autoRemember = false, goal = "Launch the shop by Friday")
+        assertTrue("Launch the shop by Friday" in prompt)
+        assertTrue("verifiable pass/fail success checks" in prompt)
+        assertTrue("every requirement stated in the goal" in prompt)
+        assertTrue("what next move would actually move the needle" in prompt.lowercase())
+        assertTrue("Do not force a fixed answer template" in prompt)
+        assertFalse("Launch the shop by Friday" in AgentPrompt.build(Personalization(), memoryOn = false, autoRemember = false))
     }
 
     @Test fun harnessFavorsFinishedAndCheckedWorkOverSpeed() {

@@ -6,7 +6,7 @@ import com.phoneuse.overlay.AgentPhase
 import com.phoneuse.overlay.AgentUiState
 
 private const val MAX_LINES = 3
-private const val MAX_LIVE_TEXT_CHARS = 2400
+private const val MAX_LIVE_TEXT_CHARS = 64_000
 
 /** Appends [line], keeping only the most recent lines the dock can show. */
 fun withLine(state: AgentUiState, line: String): AgentUiState =
@@ -27,8 +27,12 @@ fun reduce(state: AgentUiState, event: AgentEvent): AgentUiState = when (event) 
     is AgentEvent.Remembered -> withLine(state, tr("Remembered: ${event.memory.text}", "기억: ${event.memory.text}"))
     is AgentEvent.Forgot -> withLine(state, tr("Forgot: ${event.memory.text}", "기억 지움: ${event.memory.text}"))
     is AgentEvent.DeviceTaskDone -> state
-    is AgentEvent.TextDelta -> state.copy(liveText = (state.liveText + event.text).takeLast(MAX_LIVE_TEXT_CHARS))
-    AgentEvent.TextReset -> state.copy(liveText = "")
+    is AgentEvent.TextDelta -> {
+        val room = (MAX_LIVE_TEXT_CHARS - state.liveText.length).coerceAtLeast(0)
+        val kept = event.text.take(room).let { if (it.lastOrNull()?.isHighSurrogate() == true) it.dropLast(1) else it }
+        state.copy(liveText = state.liveText + kept, liveTruncated = state.liveTruncated || kept.length < event.text.length)
+    }
+    AgentEvent.TextReset -> state.copy(liveText = "", liveTruncated = false)
     AgentEvent.DeviceUse -> state
     is AgentEvent.Finished -> withLine(state.copy(phase = AgentPhase.IDLE, card = null), tr("Done: ${event.summary}", "완료: ${event.summary}"))
     is AgentEvent.Failed -> withLine(state.copy(phase = AgentPhase.IDLE, card = null), tr("Failed: ${event.message}", "실패: ${event.message}"))

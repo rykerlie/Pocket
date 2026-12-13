@@ -21,6 +21,7 @@ data class AgentUiState(
     val card: DockCard? = null,
     /** Streamed assistant update shown in the chat and takeover dock; not private model reasoning. */
     val liveText: String = "",
+    val liveTruncated: Boolean = false,
     /** UI-only diagnostics. Never serialized to history or sent to a model. */
     val traceLines: List<String> = emptyList(),
     /** Makes the dock background translucent; the touch blocker remains fully active. */

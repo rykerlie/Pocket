@@ -90,6 +90,10 @@ class SettingsStore internal constructor(
     /** The model-hosted web search tool; on by default. */
     val webSearch: Flow<Boolean> = store.data.map { it[WEB_SEARCH] ?: true }
 
+    /** Automatically asks a second model call to predict the user's answer to an agent question. */
+    val secondAnswerer: Flow<Boolean> = store.data.map { it[SECOND_ANSWERER] ?: false }
+    val secondAnswererPrompt: Flow<String> = store.data.map { it[SECOND_ANSWERER_PROMPT] ?: DEFAULT_SECOND_ANSWERER_PROMPT }
+
     /** Board Usage: routines run on [ROUTINE_LIGHT_MODEL] instead of the chosen model; off by default. */
     val routineLightModel: Flow<Boolean> = store.data.map { it[ROUTINE_LIGHT] ?: false }
 
@@ -323,6 +327,14 @@ class SettingsStore internal constructor(
         store.edit { it[WEB_SEARCH] = v }
     }
 
+    suspend fun setSecondAnswerer(v: Boolean) {
+        store.edit { it[SECOND_ANSWERER] = v }
+    }
+
+    suspend fun setSecondAnswererPrompt(v: String) {
+        store.edit { it[SECOND_ANSWERER_PROMPT] = v.take(MAX_SECOND_ANSWERER_PROMPT_CHARS) }
+    }
+
     suspend fun setRoutineLightModel(v: Boolean) {
         store.edit { it[ROUTINE_LIGHT] = v }
     }
@@ -474,6 +486,10 @@ class SettingsStore internal constructor(
         private val REASONING = stringPreferencesKey("reasoning_effort")
         private val THEME = stringPreferencesKey("theme_mode")
         private val WEB_SEARCH = booleanPreferencesKey("web_search")
+        private val SECOND_ANSWERER = booleanPreferencesKey("second_answerer")
+        private val SECOND_ANSWERER_PROMPT = stringPreferencesKey("second_answerer_prompt")
+        const val MAX_SECOND_ANSWERER_PROMPT_CHARS = 4_000
+        const val DEFAULT_SECOND_ANSWERER_PROMPT = "Predict the answer the user would most likely give to this assistant question, using only the user request and conversation context provided. Return only the answer text, concise and without explanation. If the answer cannot be inferred safely, return exactly: ASK_USER"
         private val ROUTINE_LIGHT = booleanPreferencesKey("routine_light_model")
         private val HELPER = booleanPreferencesKey("helper_model")
         private val MEMORY_ON = booleanPreferencesKey("memory_enabled")

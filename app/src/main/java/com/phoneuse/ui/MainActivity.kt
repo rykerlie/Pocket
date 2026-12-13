@@ -333,6 +333,7 @@ private fun AppRoot(
                 ConversationDrafts.forget(it)
                 ProactiveSystem.get(context).conversationsGone(it)
             },
+            parallelRunner = AppGraph.parallelRunner.asChatRunner(),
         )
     }
 

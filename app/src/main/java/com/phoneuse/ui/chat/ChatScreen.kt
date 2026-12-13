@@ -60,6 +60,8 @@ import com.phoneuse.chat.MessageRole
 import kotlinx.coroutines.launch
 import java.time.ZonedDateTime
 import com.phoneuse.app.ChatCard
+import com.phoneuse.app.ChatGoal
+import com.phoneuse.app.ChatGoalStore
 import com.phoneuse.chat.Attachment
 import com.phoneuse.files.AttachmentStore
 import com.phoneuse.phone.NotificationStore
@@ -125,6 +127,7 @@ fun ChatScreen(
     val streaming by vm.streamingText.collectAsState()
     val liveSteps by vm.liveSteps.collectAsState()
     val diagnostics by vm.diagnostics.collectAsState()
+    val streamTruncated by vm.streamTruncated.collectAsState()
     val liveSearches by vm.liveSearches.collectAsState()
     // Only the card of the run shown here; another chat's question shows as the banner below.
     val card by vm.cardHere.collectAsState()
@@ -132,6 +135,9 @@ fun ChatScreen(
     val pending by vm.pending.collectAsState()
 
     val context = LocalContext.current
+    var goalDialog by remember(current) { mutableStateOf(false) }
+    var goalVersion by remember(current) { mutableStateOf(0) }
+    val goal = remember(current, goalVersion) { ChatGoalStore.load(context, current) }
     val scope = rememberCoroutineScope()
     val store = remember { AttachmentStore(context) }
     var attachOpen by paneState::attachOpen
@@ -179,7 +185,7 @@ fun ChatScreen(
         if (progress) {
             ProgressHeader(onStop = { vm.stop() })
         } else {
-            TopBar(model, fast, showMenuButton, onMenu, onModelChip, onNewChat = { vm.newChat() })
+            TopBar(model, fast, showMenuButton, onMenu, onModelChip, onNewChat = { vm.newChat() }, goal = goal, onGoalClick = { goalDialog = true })
         }
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -234,6 +240,7 @@ fun ChatScreen(
                     live, streaming, liveSteps, listState, Modifier.fillMaxSize(),
                     liveSearches = liveSearches,
                     diagnostics = diagnostics,
+                    streamTruncated = streamTruncated,
                     memoryIds = memoryIds,
                     onForgetMemory = onForgetMemory,
                     memoryTexts = memoryTexts,
@@ -311,6 +318,11 @@ fun ChatScreen(
             )
         }
     }
+    if (goalDialog) GoalModeDialog(
+        initial = goal,
+        onDismiss = { goalDialog = false },
+        onSave = { ChatGoalStore.save(context, current, it); goalVersion++ },
+    )
 }
 
 @Composable
@@ -321,6 +333,8 @@ private fun TopBar(
     onMenu: () -> Unit,
     onModelChip: () -> Unit,
     onNewChat: () -> Unit,
+    goal: ChatGoal,
+    onGoalClick: () -> Unit,
 ) {
     val c = pu
     Row(
@@ -352,6 +366,7 @@ private fun TopBar(
                 Icon(PuIcons.ChevronDown, null, tint = c.textSub, modifier = Modifier.size(14.dp))
             }
         }
+        GoalModeChip(goal, onGoalClick)
         IconBtn(PuIcons.Plus, tr("New chat", "새 대화"), onNewChat)
     }
 }
