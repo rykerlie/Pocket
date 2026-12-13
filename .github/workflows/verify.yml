@@ -43,10 +43,12 @@ jobs:
           log = Path('/tmp/gradle-test.log')
           if log.exists():
               lines = log.read_text(errors='replace').splitlines()
-              relevant = [line for line in lines if line.startswith('e: ') or line.startswith('w: ') or
+              relevant = [line for line in lines if line.startswith('e: ') or
                           'What went wrong:' in line or 'Execution failed for task' in line or
-                          line.startswith('FAILURE:') or line.startswith('> Task') and 'FAILED' in line]
-              for line in relevant[-30:]:
+                          line.startswith('FAILURE:') or line.startswith('> Task') and 'FAILED' in line or
+                          line.strip().startswith('Caused by:') or 'AssertionError' in line or
+                          line.strip().startswith('Expected:') or line.strip().startswith('Actual:')]
+              for line in relevant[-40:]:
                   print('::error title=Gradle output::' + line[:1000])
           for report in glob.glob('app/build/test-results/testDebugUnitTest/*.xml'):
               root = ET.parse(report).getroot()
