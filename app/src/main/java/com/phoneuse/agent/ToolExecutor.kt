@@ -268,6 +268,10 @@ class ToolExecutor(
 
     private var lastRead: ScreenRead? = null
 
+    private data class GridReference(val id: String, val grid: ScreenGrid, val fingerprint: Int, val width: Int, val height: Int)
+    private var gridReference: GridReference? = null
+    private var gridSequence = 0
+
     /** The pending [ScreenWatch] of the last screen read, if that read ended early; clears it. */
     fun takeWatch(): ScreenWatch? = watch.also { watch = null }
 
@@ -385,7 +389,16 @@ class ToolExecutor(
                 "tap_and_verify" -> tapAndVerify(args)
                 "list_apps" -> listApps(args.str("query"))
                 "screenshot" -> screenshotTool()
-                "get_screen" -> observe()
+                "get_screen" -> {
+                    val observed = refresh()
+                    gridReference = if (args.bool("grid") == true) {
+                        val snapshot = lastRead?.tree ?: device.snapshot()
+                        GridReference("grid-${++gridSequence}", ScreenGrid.full(observed.displayWidth, observed.displayHeight, observed.density), ScreenJournal.fingerprint(observed), observed.displayWidth, observed.displayHeight)
+                    } else null
+                    screenResult(if (gridReference != null) "GRID ${gridReference!!.id}: labels are column letters then row numbers; use refine_grid for more detail." else "", observed)
+                }
+                "refine_grid" -> refineGrid(args)
+                "tap_grid" -> tapGrid(args)
                 "batch" -> batch(args, current ?: return error("no screen"))
                 in BATCH_TOOLS -> {
                     // The settle compares against the live screen the step acted on, when it read one.
@@ -1221,6 +1234,35 @@ class ToolExecutor(
         return ToolResult(output, afterScreen, afterImage, null)
     }
 
+    private suspend fun refineGrid(args: JsonObject): ToolResult {
+        val prior = gridReference ?: throw ArgException("no active grid; call get_screen with grid=true")
+        val now = refresh()
+        if (args.requireStr("grid_id") != prior.id) throw ArgException("stale grid_id; use the latest grid_id")
+        if (ScreenJournal.fingerprint(now) != prior.fingerprint || now.displayWidth != prior.width || now.displayHeight != prior.height) {
+            gridReference = null
+            return screenResult("STOPPED: screen changed; request a new grid. Nothing was done.", now)
+        }
+        val refined = prior.grid.refine(args.requireStr("cell"))
+        val next = GridReference("grid-${++gridSequence}", refined, prior.fingerprint, prior.width, prior.height)
+        gridReference = next
+        return screenResult("GRID ${next.id}: refined ${args.requireStr("cell")} into a 3 by 3 subdivision.", now)
+    }
+
+    private suspend fun tapGrid(args: JsonObject): ToolResult {
+        val prior = gridReference ?: throw ArgException("no active grid; call get_screen with grid=true")
+        val now = refresh()
+        if (args.requireStr("grid_id") != prior.id) throw ArgException("stale grid_id; use the latest grid_id")
+        if (ScreenJournal.fingerprint(now) != prior.fingerprint || now.displayWidth != prior.width || now.displayHeight != prior.height) {
+            gridReference = null
+            return screenResult("STOPPED: screen changed; request a new grid. Nothing was done.", now)
+        }
+        val (x, y) = prior.grid.center(args.requireStr("cell"))
+        if (allowed("tap", null, now, args, x to y) == Gate.DENIED) return ToolResult("Tap declined.", now, null, null, deviceTool = true)
+        if (!device.tap(x, y)) throw StepFail("grid tap failed")
+        gridReference = null
+        return settled("Tapped ${args.requireStr("cell")} at ($x, $y).", "tap", now)
+    }
+
     private suspend fun screenshotTool(): ToolResult {
         if (!screenshots) return error("screenshots are off in settings (text only); use get_screen")
         val (screen, shot) = checkedScreen(readNow(), Capture.PLAIN)
@@ -1314,7 +1356,14 @@ class ToolExecutor(
      */
     private suspend fun markedScreenshot(screen: CompressedScreen): ByteArray? {
         val start = System.nanoTime()
-        return device.markedScreenshot(marks(screen)).also { clock.shot(sinceMs(start)) }
+        val grid = gridReference?.takeIf { it.fingerprint == ScreenJournal.fingerprint(screen) && it.width == screen.displayWidth && it.height == screen.displayHeight }?.grid
+        val imageMarks = if (grid == null) marks(screen) else grid.labels().mapIndexed { index, label ->
+            val col = index % grid.columns
+            val row = index / grid.columns
+            val first = grid.cellBounds(label)
+            ScreenMark(index, first, label)
+        }
+        return device.markedScreenshot(imageMarks).also { clock.shot(sinceMs(start)) }
     }
 
     /** The elements a marked screenshot tags: the actionable ones, or every listed one on a screen with none. */
@@ -1530,14 +1579,14 @@ class ToolExecutor(
         private const val STALE = "the screen changed since you read it, so element numbers are stale; choose again on the screen below."
         private val TWO_FINGER_TOOLS = setOf("rotate", "two_finger_swipe")
         private val COORDINATE_GESTURES = setOf("swipe", "pinch", "zoom_in", "zoom_out", "drag", "spread_tap", "tap_and_verify") + TWO_FINGER_TOOLS
-        private val SCREEN_TOOLS = setOf("tap", "long_press", "type_text", "scroll", "batch", "analyze_canvas", "tap_and_verify") + COORDINATE_GESTURES
+        private val SCREEN_TOOLS = setOf("tap", "long_press", "type_text", "scroll", "batch", "analyze_canvas", "tap_and_verify", "refine_grid", "tap_grid") + COORDINATE_GESTURES
         /** Tools that act on or read the phone screen; their results carry deviceTool=true. */
         val DEVICE_TOOLS: Set<String> = setOf(
             "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "zoom_in", "zoom_out", "drag", "spread_tap", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "batch",
-            "get_screen", "screenshot", "analyze_canvas", "tap_and_verify", "wait", "open_route",
+            "get_screen", "screenshot", "analyze_canvas", "tap_and_verify", "tap_grid", "refine_grid", "wait", "open_route",
         )
         /** Screen capture is disabled in the Text-only mode, so model tool calls cannot request a fresh screen. */
-        private val SCREEN_CAPTURE_TOOLS = setOf("get_screen", "screenshot", "analyze_canvas", "tap_and_verify")
+        private val SCREEN_CAPTURE_TOOLS = setOf("get_screen", "screenshot", "analyze_canvas", "tap_and_verify", "refine_grid", "tap_grid")
         /** Screen control is a strict deny-by-default gate for every screen module tool except list_apps. */
         private val SCREEN_CONTROL_TOOLS: Set<String> = DEVICE_TOOLS + setOf("delegate")
         /** How long a batch step's target label may take to appear, and how often the screen is re-read. */

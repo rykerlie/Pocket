@@ -14,7 +14,7 @@ enum class GlobalAction { BACK, HOME, RECENTS, NOTIFICATIONS, QUICK_SETTINGS }
 enum class SettleKind { ACTION, APP, LINK }
 
 /** Element [index] of the screen list, drawn at [bounds] (display pixels) on a marked screenshot. */
-data class ScreenMark(val index: Int, val bounds: Bounds)
+data class ScreenMark(val index: Int, val bounds: Bounds, val label: String? = null)
 
 data class AppInfo(val packageName: String, val label: String)
 

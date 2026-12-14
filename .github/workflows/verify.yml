@@ -43,6 +43,7 @@ jobs:
           set -o pipefail
           ./gradlew testDebugUnitTest \
             --tests 'com.phoneuse.agent.AgentPromptTest' \
+            --tests 'com.phoneuse.agent.ScreenGridTest' \
             --tests 'com.phoneuse.app.AgentEventReducerTest' \
             --tests 'com.phoneuse.app.ChatUserGateTest' \
             --tests 'com.phoneuse.app.LiveTextLimitTest' \
@@ -53,7 +54,7 @@ jobs:
       - name: Upload installable debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: OpenPhoneUse-v0.0.27
+          name: OpenPhoneUse-v0.0.28
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14

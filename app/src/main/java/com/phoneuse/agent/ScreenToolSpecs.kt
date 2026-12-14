@@ -252,8 +252,27 @@ internal object ScreenToolSpecs {
         ),
         ToolSpec(
             "get_screen",
-            "Look at the phone's current screen (element tree), optionally with a screenshot. Call it when you need the phone state.",
-            schema(props = mapOf("screenshot" to prop("boolean", "Also capture a screenshot."))),
+            "Look at the phone's current screen (element tree), optionally with a screenshot. Set grid=true to add an adaptive A–H / 1–20 coordinate grid to the screenshot when a target has no usable accessibility element.",
+            schema(props = mapOf(
+                "screenshot" to prop("boolean", "Also capture a screenshot."),
+                "grid" to prop("boolean", "Include the labeled adaptive grid in the returned screenshot."),
+            )),
+        ),
+        ToolSpec(
+            "refine_grid",
+            "Subdivide one cell of the latest grid screenshot into a 3 by 3 A–C / 1–3 grid. Use this when the target is smaller than a cell. The returned grid_id replaces the old one; refine again as needed, then tap_grid.",
+            schema(required = listOf("grid_id", "cell"), props = mapOf(
+                "grid_id" to prop("string", "The latest grid_id returned by get_screen or refine_grid."),
+                "cell" to prop("string", "Cell label from that grid, such as B4."),
+            )),
+        ),
+        ToolSpec(
+            "tap_grid",
+            "Tap the center of one cell from the latest grid screenshot. The grid_id must match the most recent get_screen/refine_grid result. The normal tap safety check and confirmation policy still apply.",
+            schema(required = listOf("grid_id", "cell"), props = mapOf(
+                "grid_id" to prop("string", "The latest grid_id returned by get_screen or refine_grid."),
+                "cell" to prop("string", "Cell label from that grid, such as A1."),
+            ) + RiskJudge.PROPS),
         ),
     )
 }

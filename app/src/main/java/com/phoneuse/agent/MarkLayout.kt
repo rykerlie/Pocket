@@ -28,7 +28,7 @@ object MarkLayout {
                 (b.right * scale).coerceIn(0f, width.toFloat()), (b.bottom * scale).coerceIn(0f, height.toFloat()),
             )
             if (box.right - box.left < 1f || box.bottom - box.top < 1f) continue
-            val label = m.index.toString()
+            val label = m.label ?: m.index.toString()
             val tagW = measure(label) + 2 * pad
             val corners = listOf(
                 box.left to box.top, box.right - tagW to box.top,
