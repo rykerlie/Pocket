@@ -44,6 +44,7 @@ jobs:
           ./gradlew testDebugUnitTest \
             --tests 'com.phoneuse.agent.AgentPromptTest' \
             --tests 'com.phoneuse.agent.ScreenGridTest' \
+            --tests 'com.phoneuse.agent.ToolSpecsPinTest' \
             --tests 'com.phoneuse.app.AgentEventReducerTest' \
             --tests 'com.phoneuse.app.ChatUserGateTest' \
             --tests 'com.phoneuse.app.LiveTextLimitTest' \
