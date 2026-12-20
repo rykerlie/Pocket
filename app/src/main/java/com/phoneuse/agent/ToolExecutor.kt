@@ -1086,7 +1086,7 @@ class ToolExecutor(
     private data class OcrItem(val text: String, val bounds: Bounds)
 
     private suspend fun recognizeText(image: ByteArray, screen: CompressedScreen): List<OcrItem> {
-        val bitmap = BitmapFactory.decodeByteArray(image, 0, image.size) ?: return emptyList()
+        val bitmap = runCatching { BitmapFactory.decodeByteArray(image, 0, image.size) }.getOrNull() ?: return emptyList()
         return try {
             ScreenOcr.recognize(bitmap).map { OcrItem(it.text, it.bounds) }
         } finally {

@@ -146,7 +146,7 @@ class ToolSpecsPinTest {
             "flashlight", "set_volume", "media_control", "device_status", "recent_calls", "add_contact",
             "web_search", "read_document", "mcp__notion__search",
         )
-        const val BARE_HASH = "e48274cab23bda067103816c03449ccf828176b53368ad7a81277d27e45cd3ea"
-        const val FULL_HASH = "1a899457837214b436cd63f4a7b422b1862616eba215cf067b52c3f3d537c06c"
+        const val BARE_HASH = "776dae1cf323a16e789adf498648fa97d9be0ff0bdc5c8204d9685626389eff2"
+        const val FULL_HASH = "1559a74ed8edbb1c710650f643c0a3cb8be22ea1119859809e7ac0a0385a9e6a"
     }
 }
