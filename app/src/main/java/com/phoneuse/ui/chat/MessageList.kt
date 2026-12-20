@@ -635,6 +635,7 @@ private fun DeveloperDiagnosticsBox(entries: List<DeveloperDiagnostic>, onFollow
             scroll.animateScrollTo(scroll.maxValue)
         }
     }
+    val context = LocalContext.current
     val shape = RoundedCornerShape(10.dp)
     Column(
         Modifier.fillMaxWidth().clip(shape).background(pu.liveBg.copy(alpha = 0.88f)).border(1.dp, pu.liveBorder, shape)
@@ -648,6 +649,10 @@ private fun DeveloperDiagnosticsBox(entries: List<DeveloperDiagnostic>, onFollow
             DiagnosticModeButton(tr("Summary", "요약"), selected = !verbatim) { verbatim = false }
             Spacer(Modifier.width(5.dp))
             DiagnosticModeButton(tr("Verbatim", "원문"), selected = verbatim) { verbatim = true }
+            Spacer(Modifier.width(5.dp))
+            DiagnosticModeButton(tr("Copy log", "로그 복사"), selected = false) {
+                copyToClipboard(context, diagnosticCopyText(entries, verbatim))
+            }
             if (!followDiagnosticTail) {
                 Spacer(Modifier.width(5.dp))
                 DiagnosticModeButton(tr("↓ Latest", "↓ 최신"), selected = false) {
@@ -657,7 +662,7 @@ private fun DeveloperDiagnosticsBox(entries: List<DeveloperDiagnostic>, onFollow
             }
         }
         Text(
-            tr("Long-press this panel to copy the selected log", "패널을 길게 눌러 선택한 로그 복사"),
+            tr("Tap Copy log to copy the selected summary or verbatim diagnostics", "로그 복사를 눌러 선택한 요약 또는 원문 진단을 복사하세요"),
             Modifier.padding(top = 2.dp, bottom = 4.dp), fontSize = 10.sp, color = pu.textSub,
         )
         Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(5.dp)) {
