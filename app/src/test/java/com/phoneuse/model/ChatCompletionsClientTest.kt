@@ -39,6 +39,26 @@ class ChatCompletionsClientTest {
 
     private fun bodyOf(req: okhttp3.mockwebserver.RecordedRequest) = Json.parseToJsonElement(req.body.readUtf8()).jsonObject
 
+    @Test fun exposesProviderErrorStatusRequestIdAndStructuredDetails() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(502)
+                .setHeader("x-request-id", "req-test-17")
+                .setBody("""{"error":{"message":"Provider returned error","type":"gateway_error","code":"upstream_timeout","param":"messages","details":{"provider":"edge"}}}"""),
+        )
+        val error = try {
+            client().next("be helpful", listOf(InputItem.UserText("hello")), listOf(tool)) {}
+            fail("expected provider error")
+            return@runBlocking
+        } catch (e: ModelException) { e }
+        assertEquals(502, error.status)
+        assertEquals("upstream_timeout", error.code)
+        assertEquals("req-test-17", error.requestId)
+        assertEquals("Provider returned error", error.message)
+        assertTrue(error.diagnosticDetail.orEmpty().contains("type=gateway_error"))
+        assertTrue(error.diagnosticDetail.orEmpty().contains("param=messages"))
+        assertTrue(error.diagnosticDetail.orEmpty().contains("provider"))
+    }
+
     @Test fun sendsChatCompletionsShapeWithKeyInHeaderOnly() = runBlocking {
         server.enqueue(sse("""{"choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}"""))
         client().next("be helpful", listOf(InputItem.UserText("hello")), listOf(tool)) {}

@@ -72,6 +72,9 @@ class ModelException(
     val afterOutput: Boolean = false,
     val retryable: Boolean = true,
     val failure: ModelFailure? = null,
+    /** Provider request identifier and structured error metadata, safe to expose in opt-in developer diagnostics. */
+    val requestId: String? = null,
+    val diagnosticDetail: String? = null,
 ) : Exception(message) {
     companion object {
         /** The ChatGPT plan's usage limit ([code]); the chat offers "Manage usage" on a reply that failed with it. */

@@ -175,7 +175,13 @@ class ChatCompletionsClient(
         try {
             return withContext(Dispatchers.IO) { cancellable(request, onTextDelta) }
         } catch (e: ModelException) {
-            if (e.status == 401 || e.status == 403) throw ModelException(e.status, keyRefused(e.status, e.message))
+            if (e.status == 401 || e.status == 403) throw ModelException(
+                status = e.status,
+                message = keyRefused(e.status, e.message),
+                code = e.code,
+                requestId = e.requestId,
+                diagnosticDetail = e.diagnosticDetail,
+            )
             throw e
         }
     }
@@ -210,7 +216,16 @@ class ChatCompletionsClient(
                 acc.firstByteNs = System.nanoTime()
                 if (!response.isSuccessful) {
                     val text = try { response.body?.string().orEmpty() } catch (e: IOException) { "" }
-                    throw ModelException(response.code, errorMessage(text))
+                    val parsedError = providerError(text)
+                    val requestId = listOf("x-request-id", "request-id", "cf-ray", "x-goog-request-id")
+                        .firstNotNullOfOrNull(response::header)
+                    throw ModelException(
+                        status = response.code,
+                        message = parsedError.message,
+                        code = parsedError.code,
+                        requestId = requestId,
+                        diagnosticDetail = parsedError.detail,
+                    )
                 }
                 val source = response.body?.source() ?: throw ModelException(null, "stream ended early", failure = ModelFailure.STREAM_ENDED)
                 val parser = SseParser()
@@ -231,13 +246,28 @@ class ChatCompletionsClient(
         }
     }
 
-    private fun errorMessage(body: String): String {
+    private data class ProviderError(val message: String, val code: String?, val detail: String?)
+
+    /** Extract concise actionable fields from common OpenAI-compatible error formats, without logging request data. */
+    private fun providerError(body: String): ProviderError {
         val parsed = runCatching { json.parseToJsonElement(body) }.getOrNull()
-        // Google answers with a list of errors, xAI and OpenAI with one object.
+        // Google may return a list of errors; OpenAI-compatible services usually return an object.
         val root = (parsed as? JsonArray)?.firstOrNull() as? JsonObject ?: parsed as? JsonObject
-        val error = root?.get("error")
-        val message = (error as? JsonObject)?.string("message") ?: (error as? JsonPrimitive)?.contentOrNull
-        return (message ?: body).take(ERROR_BODY_LIMIT)
+        val error = root?.get("error") as? JsonObject
+        val message = error?.string("message") ?: root?.string("message")
+            ?: (root?.get("error") as? JsonPrimitive)?.contentOrNull
+            ?: body.ifBlank { "Provider returned an empty error response" }
+        val code = error?.string("code") ?: error?.string("type") ?: root?.string("code")
+        val details = buildList {
+            error?.string("type")?.let { add("type=$it") }
+            error?.string("code")?.let { add("code=$it") }
+            error?.string("param")?.let { add("param=$it") }
+            error?.get("details")?.let { add("details=${it.toString()}") }
+            error?.get("metadata")?.let { add("metadata=${it.toString()}") }
+            root?.get("details")?.let { add("details=${it.toString()}") }
+            root?.get("metadata")?.let { add("metadata=${it.toString()}") }
+        }.distinct().joinToString("; ").take(ERROR_DETAIL_LIMIT).ifBlank { null }
+        return ProviderError(message.take(ERROR_BODY_LIMIT), code?.take(ERROR_FIELD_LIMIT), details)
     }
 
     /** One streamed response: text, calls accumulated by index, usage, timings. */
@@ -259,7 +289,10 @@ class ChatCompletionsClient(
                 return true
             }
             val obj = runCatching { json.parseToJsonElement(data).jsonObject }.getOrNull() ?: return false
-            (obj["error"] as? JsonObject)?.let { throw ModelException(null, it.string("message") ?: data.take(ERROR_BODY_LIMIT)) }
+            (obj["error"] as? JsonObject)?.let {
+                val detail = providerError(obj.toString())
+                throw ModelException(status = null, message = detail.message, code = detail.code, diagnosticDetail = detail.detail)
+            }
             (obj["usage"] as? JsonObject)?.let { u ->
                 val inTok = u.int("prompt_tokens")
                 val outTok = u.int("completion_tokens")
@@ -334,6 +367,8 @@ class ChatCompletionsClient(
     companion object {
         private val JSON_MEDIA_TYPE = "application/json".toMediaType()
         private const val ERROR_BODY_LIMIT = 500
+        private const val ERROR_DETAIL_LIMIT = 1200
+        private const val ERROR_FIELD_LIMIT = 160
 
         /** baseUrl|model pairs that rejected reasoning_effort; it is not sent to them again this session. */
         private val noEffort: MutableSet<String> = ConcurrentHashMap.newKeySet()

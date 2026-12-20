@@ -686,6 +686,14 @@ class AgentLoop(
         ModelRetry.call(onRetry, random) { model.next(instructions, input, tools, onTextDelta, onSearch) }
     } catch (e: ModelException) {
         val status = e.status
+        onDebug?.invoke(buildString {
+            append("Model provider failure")
+            status?.let { append(" · HTTP ").append(it) }
+            e.code?.let { append(" · code=").append(it) }
+            e.requestId?.let { append(" · request_id=").append(it) }
+            append(" · message=").append(e.message ?: "unknown")
+            e.diagnosticDetail?.let { append(" · ").append(it) }
+        }.take(2200))
         when {
             status == 401 || status == 403 -> throw Fail(e.message ?: tr("Authentication failed", "인증에 실패했어요"))
             ModelRetry.contextOverflow(e) -> throw Overflow(e)
