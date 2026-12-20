@@ -218,7 +218,7 @@ class ChatCompletionsClient(
                     val text = try { response.body?.string().orEmpty() } catch (e: IOException) { "" }
                     val parsedError = providerError(text)
                     val requestId = listOf("x-request-id", "request-id", "cf-ray", "x-goog-request-id")
-                        .firstNotNullOfOrNull(response::header)
+                        .firstNotNullOfOrNull { response.header(it) }
                     throw ModelException(
                         status = response.code,
                         message = parsedError.message,
@@ -266,7 +266,7 @@ class ChatCompletionsClient(
             error?.get("metadata")?.let { add("metadata=${it.toString()}") }
             root?.get("details")?.let { add("details=${it.toString()}") }
             root?.get("metadata")?.let { add("metadata=${it.toString()}") }
-        }.distinct().joinToString("; ").take(ERROR_DETAIL_LIMIT).ifBlank { null }
+        }.distinct().joinToString("; ").take(ERROR_DETAIL_LIMIT).takeIf { it.isNotBlank() }
         return ProviderError(message.take(ERROR_BODY_LIMIT), code?.take(ERROR_FIELD_LIMIT), details)
     }
 
