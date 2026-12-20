@@ -24,10 +24,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import com.google.mlkit.vision.common.InputImage
 import android.graphics.BitmapFactory
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlin.coroutines.resume
 import kotlin.math.hypot
 import kotlin.math.abs
@@ -1088,28 +1085,14 @@ class ToolExecutor(
 
     private data class OcrItem(val text: String, val bounds: Bounds)
 
-    private suspend fun recognizeText(image: ByteArray, screen: CompressedScreen): List<OcrItem> =
-        suspendCancellableCoroutine { continuation ->
-            val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-            val bitmap = BitmapFactory.decodeByteArray(image, 0, image.size)
-            if (bitmap == null) {
-                if (continuation.isActive) continuation.resume(emptyList())
-                recognizer.close()
-                return@suspendCancellableCoroutine
-            }
-            val input = InputImage.fromBitmap(bitmap, 0)
-            recognizer.process(input)
-                .addOnSuccessListener { result ->
-                    if (continuation.isActive) continuation.resume(result.textBlocks.flatMap { block ->
-                        block.lines.mapNotNull { line -> line.boundingBox?.takeUnless { it.isEmpty }?.let { OcrItem(line.text, Bounds(it.left, it.top, it.right, it.bottom)) } }
-                    })
-                    recognizer.close()
-                }
-                .addOnFailureListener {
-                    if (continuation.isActive) continuation.resume(emptyList())
-                    recognizer.close()
-                }
+    private suspend fun recognizeText(image: ByteArray, screen: CompressedScreen): List<OcrItem> {
+        val bitmap = BitmapFactory.decodeByteArray(image, 0, image.size) ?: return emptyList()
+        return try {
+            ScreenOcr.recognize(bitmap).map { OcrItem(it.text, it.bounds) }
+        } finally {
+            bitmap.recycle()
         }
+    }
 
     private suspend fun analyzeCanvas(args: JsonObject): ToolResult {
         if (!screenshots) return error("analyze_canvas needs screenshots enabled in Settings; use get_screen for text-only view")
@@ -1343,8 +1326,14 @@ class ToolExecutor(
     private suspend fun screenResult(head: String, screen: CompressedScreen): ToolResult {
         val prefix = if (head.isEmpty()) "# Screen\n" else "$head\n\n# Screen\n"
         return try {
-            val (visible, image) = checkedScreen(screen, if (screenshots) Capture.MARKED else Capture.PROBE)
-            ToolResult(prefix + visible.text, visible, image, null)
+            // Text-only still performs local OCR on-device. The bitmap is discarded here and is never attached
+            // to the model request; only recognized strings are returned alongside the accessibility tree.
+            val (visible, image) = checkedScreen(screen, if (screenshots) Capture.MARKED else Capture.PLAIN)
+            val localText = if (!screenshots && image != null) {
+                recognizeText(image, visible).map { it.text.trim() }.filter { it.isNotEmpty() }.distinct()
+            } else emptyList()
+            val ocrSection = if (localText.isEmpty()) "" else "\n\n# Locally recognized screen text (image not sent)\n" + localText.joinToString("\n")
+            ToolResult(prefix + visible.text + ocrSection, visible, if (screenshots) image else null, null)
         } catch (e: WithheldScreen) {
             withheldResult(prefix, e.screen)
         }
@@ -1586,7 +1575,8 @@ class ToolExecutor(
             "get_screen", "screenshot", "analyze_canvas", "tap_and_verify", "tap_grid", "refine_grid", "wait", "open_route",
         )
         /** Screen capture is disabled in the Text-only mode, so model tool calls cannot request a fresh screen. */
-        private val SCREEN_CAPTURE_TOOLS = setOf("get_screen", "screenshot", "analyze_canvas", "tap_and_verify", "refine_grid", "tap_grid")
+        // get_screen stays available in Text only: its image is OCRed locally and discarded, never sent to the model.
+        private val SCREEN_CAPTURE_TOOLS = setOf("screenshot", "analyze_canvas", "tap_and_verify", "refine_grid", "tap_grid")
         /** Screen control is a strict deny-by-default gate for every screen module tool except list_apps. */
         private val SCREEN_CONTROL_TOOLS: Set<String> = DEVICE_TOOLS + setOf("delegate")
         /** How long a batch step's target label may take to appear, and how often the screen is re-read. */

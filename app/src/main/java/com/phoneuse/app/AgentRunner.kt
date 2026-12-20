@@ -724,7 +724,12 @@ class AgentRunner(
                             )
                         }
                     }
-                    is AgentEvent.Trace -> if (developerDiagnostics) publishDiagnostic(event.summary, event.verbatim, event.kind)
+                    is AgentEvent.Trace -> if (developerDiagnostics) {
+                        publishDiagnostic(event.summary, event.verbatim, event.kind)
+                        // The takeover dock used to receive only timing summaries. Show the same opt-in verbatim
+                        // tool call/response trace there, so it remains inspectable while the phone is covered.
+                        overlay.addDebugLine("[${event.kind.name}] ${event.verbatim}")
+                    }
                     is AgentEvent.Finished -> {
                         if (developerDiagnostics) finishModelText(
                             event.summary,

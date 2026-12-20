@@ -33,6 +33,7 @@ import com.phoneuse.screen.ScreenSnapshot
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlinx.coroutines.runBlocking
@@ -107,8 +108,12 @@ class ToolSpecsPinTest {
 
     @Test fun screenCaptureOffHidesAndRejectsScreenReads() = runBlocking {
         val executor = ToolExecutor(device(), FakeUserGate(), screenshots = false)
-        assertFalse(executor.specs.any { it.name in setOf("get_screen", "screenshot", "analyze_canvas", "tap_and_verify", "refine_grid", "tap_grid") })
-        for (name in listOf("get_screen", "screenshot", "analyze_canvas", "tap_and_verify", "refine_grid", "tap_grid")) {
+        assertTrue(executor.specs.any { it.name == "get_screen" }) // local OCR does not send the bitmap
+        assertFalse(executor.specs.any { it.name in setOf("screenshot", "analyze_canvas", "tap_and_verify", "refine_grid", "tap_grid") })
+        val textOnlyScreen = executor.execute(InputItem.FunctionCall("text-only-screen", "get_screen", "{}"), null)
+        assertFalse(textOnlyScreen.output.contains("screen capture is off"))
+        assertNull(textOnlyScreen.screenshot)
+        for (name in listOf("screenshot", "analyze_canvas", "tap_and_verify", "refine_grid", "tap_grid")) {
             val call = InputItem.FunctionCall("capture-off-$name", name, "{}")
             assertTrue(name, executor.execute(call, null).output.contains("screen capture is off"))
         }

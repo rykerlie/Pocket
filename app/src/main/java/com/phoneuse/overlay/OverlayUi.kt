@@ -91,6 +91,8 @@ import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.PlexSans
 import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.PuIcons
+import com.phoneuse.ui.chat.copyToClipboard
+import androidx.compose.ui.platform.LocalContext
 import com.phoneuse.ui.theme.SendCircle
 import com.phoneuse.ui.theme.pu
 import kotlinx.coroutines.delay
@@ -357,13 +359,22 @@ private fun StatusDot(live: Boolean) {
 @Composable
 private fun RunTraceBox(lines: List<String>) {
     if (lines.isEmpty()) return
+    val context = LocalContext.current
     val scroll = rememberScrollState()
     LaunchedEffect(lines.size) { scroll.animateScrollTo(scroll.maxValue) }
     val shape = RoundedCornerShape(10.dp)
     Column(
         Modifier.fillMaxWidth().clip(shape).background(pu.liveBg.copy(alpha = 0.88f)).border(1.dp, pu.liveBorder, shape).padding(9.dp),
     ) {
-        Text(tr("Run log · UI only", "실행 로그 · 화면 전용"), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = pu.liveText)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Run log · UI only", "실행 로그 · 화면 전용"), Modifier.weight(1f), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = pu.liveText)
+            Text(
+                tr("Copy log", "로그 복사"),
+                Modifier.clickable(role = Role.Button) { copyToClipboard(context, lines.takeLast(120).joinToString("\n\n")) }
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = pu.liveText,
+            )
+        }
         Spacer(Modifier.height(4.dp))
         Column(Modifier.fillMaxWidth().heightIn(max = 170.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             lines.takeLast(120).forEach { line ->

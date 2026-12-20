@@ -501,7 +501,7 @@ fun SettingsScreen(
             ) { seconds -> scope.launch { settings.setDictationWaitSeconds(seconds) } }
             Choice.SCREEN -> ChoiceDialog(
                 tr("Screen content sent to the model", "모델에 보내는 화면 내용"), SCREEN_LABELS, screenContent, close,
-                note = tr("With ‘Text only’, no screenshots are sent, just the text and structure of the screen. Screens made only of images get harder to handle.", "‘글자만’이면 화면 캡처는 보내지 않고 화면의 글자와 구조만 보내요. 그림으로만 된 화면은 다루기 어려워져요."),
+                note = tr("With ‘Text only’, screenshots stay on-device: the app locally recognizes screen text (including Chinese) and sends only text and accessibility structure. Unlabeled visual-only icons still need screenshots to identify.", "‘글자만’에서는 화면 캡처를 기기 안에서만 처리해 중국어를 포함한 글자를 인식하고, 텍스트와 접근성 구조만 전송해요. 라벨 없는 그림 아이콘을 식별하려면 화면 캡처를 켜야 해요."),
             ) { v -> scope.launch { settings.setScreenContent(v) } }
         }
     }

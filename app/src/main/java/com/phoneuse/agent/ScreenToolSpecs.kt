@@ -252,7 +252,7 @@ internal object ScreenToolSpecs {
         ),
         ToolSpec(
             "get_screen",
-            "Look at the phone's current screen (element tree), optionally with a screenshot. Set grid=true to add an adaptive A–H / 1–20 coordinate grid to the screenshot when a target has no usable accessibility element.",
+            "Look at the phone's current screen (element tree). In Text only mode the app locally OCRs the screen and returns recognized text without sending the screenshot. Set grid=true to add an adaptive labeled grid to the screenshot when a target has no usable accessibility element.",
             schema(props = mapOf(
                 "screenshot" to prop("boolean", "Also capture a screenshot."),
                 "grid" to prop("boolean", "Include the labeled adaptive grid in the returned screenshot."),
