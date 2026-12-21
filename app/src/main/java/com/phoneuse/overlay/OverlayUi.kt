@@ -1,6 +1,7 @@
 package com.phoneuse.overlay
 
 import com.phoneuse.i18n.tr
+import com.phoneuse.risk.RiskCategory
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
