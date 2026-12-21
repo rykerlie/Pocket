@@ -4,6 +4,12 @@ All notable changes to OpenPhoneUse are listed here, newest first. The format fo
 
 ## [Unreleased]
 
+## [0.0.33] - 2026-12-10
+
+- Require approval for every delete and payment/transfer. Add a setting to optionally require approval for other risk categories.
+- Improve delete-command detection so downloads and quoted text are not treated as deletion; retain confirmation for actual delete and wipe commands.
+- Make denied or timed-out actions explicit in the final result and continue with remaining safe steps.
+
 ## [0.0.27] - 2026-12-10
 
 - Run another chat while one is active. The secondary run can use non-screen tools but cannot read or control the phone screen.
