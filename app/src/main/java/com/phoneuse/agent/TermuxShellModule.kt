@@ -205,13 +205,13 @@ internal class TermuxShellModule(
                     word.append(ch)
                     started = true
                     escaped = false
-                } else if (ch == '\\' && quote != '\'') {
+                } else if (ch == '\\' && quote != 39.toChar()) {
                     escaped = true
                     started = true
                 } else if (quote != null) {
                     if (ch == quote) quote = null else word.append(ch)
                     started = true
-                } else if (ch == '\\'' || ch == '"') {
+                } else if (ch == 39.toChar() || ch == '"') {
                     quote = ch
                     started = true
                 } else if (ch.isWhitespace()) {
