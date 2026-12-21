@@ -102,7 +102,9 @@ class ToolSpecsPinTest {
         assertTrue(forbidden.intersect(executor.specs.map { it.name }.toSet()).isEmpty())
         for (name in forbidden) {
             val call = InputItem.FunctionCall("screen-off-$name", name, "{}")
-            assertTrue(name, executor.execute(call, null).output.contains("screen control is off"))
+            val message = executor.execute(call, null).output
+            assertTrue(name, message.contains("screen control is disabled"))
+            assertTrue(name, message.contains("accessibility service is a separate setting"))
         }
     }
 

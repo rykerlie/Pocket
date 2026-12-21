@@ -84,8 +84,8 @@ jobs:
           DIAGNOSTIC="$(printf '%s' "$VERIFY_OUTPUT" | tr '\n' ' ' | cut -c1-500)"
           echo "::notice title=APK checks::package=$PACKAGE; versionCode=$VERSION_CODE; versionName=$VERSION; signer SHA-256=$CERT; $DIAGNOSTIC"
           test "$PACKAGE" = 'com.phoneuse'
-          test "$VERSION_CODE" = '31'
-          test "$VERSION" = '0.0.31'
+          test "$VERSION_CODE" = '32'
+          test "$VERSION" = '0.0.32'
           test "$CERT" = '51976ef1e91f699cf39639ace8bbe9e9757fdc4e04139c5ebe28bc469f54f70d'
 
       - name: Publish direct APK download
@@ -94,18 +94,18 @@ jobs:
         shell: bash
         run: |
           APK='app/build/outputs/apk/debug/app-debug.apk'
-          RELEASE_APK='OpenPhoneUse-v0.0.31.apk'
+          RELEASE_APK='OpenPhoneUse-v0.0.32.apk'
           cp "$APK" "$RELEASE_APK"
-          gh release create v0.0.31 "$RELEASE_APK" \
+          gh release create v0.0.32 "$RELEASE_APK" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
-            --title 'OpenPhoneUse 0.0.31' \
-            --notes 'Pocket 0.0.31: takeover shows verbatim diagnostics; Text only uses local multilingual OCR.'
+            --title 'OpenPhoneUse 0.0.32' \
+            --notes 'Pocket 0.0.32: clarify that app Screen control and Android Accessibility are separate settings.'
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OpenPhoneUse-v0.0.31
+          name: OpenPhoneUse-v0.0.32
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7

@@ -303,7 +303,7 @@ class ToolExecutor(
         try {
             // Enforce before argument parsing, screen refreshes, or dispatch; even a stale/malicious tool call
             // must not read or act on the screen when the user disabled screen control.
-            if (!screenControl && call.name in SCREEN_CONTROL_TOOLS) return error("screen control is off in Settings")
+            if (!screenControl && call.name in SCREEN_CONTROL_TOOLS) return error("AI screen control is disabled in OpenPhoneUse settings. Android's accessibility service is a separate setting and can remain enabled.")
             if (!screenshots && call.name in SCREEN_CAPTURE_TOOLS) return error("screen capture is off in Settings")
             if (current != null && call.name in SCREEN_TOOLS && interruptedSinceRead()) return interrupted()
             val args = parseArgs(call.argumentsJson)
@@ -367,7 +367,7 @@ class ToolExecutor(
         override val userText: Set<String> get() = inner.userText
         override suspend fun run(name: String, args: JsonObject, context: ToolContext): ToolResult =
             if (name in KEEP) inner.run(name, args, context)
-            else ToolResult("ERROR: screen control is off in Settings.", null, null, null)
+            else ToolResult("ERROR: AI screen control is disabled in OpenPhoneUse settings. Android's accessibility service is a separate setting and may remain enabled.", null, null, null)
 
         companion object {
             private val KEEP = setOf("list_apps")

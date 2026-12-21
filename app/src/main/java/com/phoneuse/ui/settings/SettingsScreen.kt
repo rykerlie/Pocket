@@ -267,7 +267,7 @@ fun SettingsScreen(
                     secondAnswerer,
                 ) { v -> scope.launch { settings.setSecondAnswerer(v) } }
                 SubRow(tr("Answerer prompt", "답변자 프롬프트"), tr("Configure how the second AI predicts", "두 번째 AI의 예측 방식 설정"), onClick = { answererPromptDraft = secondAnswererPrompt; answererPromptDialog = true })
-                SwitchRow(tr("Screen control", "화면 제어"), tr("Lets the AI read and control what is on your screen", "AI가 화면을 읽고 조작하는 것을 허용"), screenControl) { v -> scope.launch { settings.setScreenControl(v) } }
+                SwitchRow(tr("Screen control", "화면 제어"), tr("Allow the AI to read and control your screen. Separate from Android Accessibility; turning this off does not turn that service off.", "AI가 화면을 읽고 조작하도록 허용해요. Android 접근성 설정과 별개이며, 이 설정을 끄더라도 접근성 서비스는 꺼지지 않아요."), screenControl) { v -> scope.launch { settings.setScreenControl(v) } }
                 SubRow(tr("Tone and name", "말투와 호칭"), styleSummary(memory.personalization), onClick = { styleDialog = true })
                 SubRow(
                     tr("Tell me about you", "나에 대해 알려주기"),
