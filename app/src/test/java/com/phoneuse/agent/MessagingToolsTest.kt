@@ -223,7 +223,7 @@ class MessagingToolsTest {
         assertEquals(Confidence.GUESS, s.observe().first().single { "반찬" in it.text }.confidence)
     }
 
-    @Test fun sendSmsAsksEvenWithSendConfirmOff() {
+    @Test fun sendSmsRunsWithoutApprovalWhenSendConfirmOff() {
         val e = ToolExecutor(
             FakeDeviceController(listOf(ScreenSnapshot("com.app", 1080, 2400, emptyList()))),
             gate,
@@ -232,9 +232,9 @@ class MessagingToolsTest {
         )
         gate.confirmResult = false
         val r = run("send_sms", """{"to":"010-1234-5678","body":"곧 도착해","user_authorized":true}""", e)
-        assertTrue(r.output, r.output.startsWith("CANCELLED"))
-        assertEquals(RiskCategory.SEND, gate.confirms.single().first)
-        assertTrue(sms.sent.isEmpty())
+        assertTrue(r.output, r.output.startsWith("OK"))
+        assertTrue(gate.confirms.isEmpty())
+        assertEquals(listOf("01012345678" to "곧 도착해"), sms.sent)
     }
 
     @Test fun typedFollowUpAfterADigestRunIsHistoryTainted() = runBlocking {
@@ -249,7 +249,7 @@ class MessagingToolsTest {
         run("notifications_recent", "{}", first)
         if (first.thirdPartySeen) chats.markThirdPartySeen(conv)
 
-        // The next typed message in that conversation: remember guesses, and a send still asks.
+        // The next typed message in that conversation: remember guesses; sending needs no approval.
         val s = InMemoryMemoryStore()
         val next = ToolExecutor(
             FakeDeviceController(listOf(ScreenSnapshot("com.app", 1080, 2400, emptyList()))), gate,
@@ -261,7 +261,8 @@ class MessagingToolsTest {
         assertEquals(Confidence.GUESS, s.observe().first().single().confidence)
         gate.confirmResult = true
         run("send_sms", """{"to":"01012345678","body":"네 갈게요","user_authorized":true}""", next)
-        assertEquals(RiskCategory.SEND, gate.confirms.single().first)
+        assertTrue(gate.confirms.isEmpty())
+        assertEquals(listOf("01012345678" to "네 갈게요"), sms.sent)
 
         // A new conversation is clean.
         val s2 = InMemoryMemoryStore()
@@ -274,7 +275,7 @@ class MessagingToolsTest {
         assertEquals(Confidence.SURE, s2.observe().first().single().confidence)
     }
 
-    @Test fun sendConfirmOffStillAsksAfterReadingNotifications() {
+    @Test fun sendingNeverAsksEvenAfterReadingNotifications() {
         val sendButton = com.phoneuse.screen.UiNode(
             windowId = 0, path = listOf(0), className = "android.widget.Button", text = "보내기",
             contentDescription = null, hint = null, viewId = null,
@@ -301,8 +302,8 @@ class MessagingToolsTest {
         run("notifications_recent", "{}", tainted)
         gate.confirmResult = false
         val r = runBlocking { tainted.execute(InputItem.FunctionCall("c", "tap", """{"index":1,"user_authorized":true}"""), compressed) }
-        assertEquals("CANCELLED by user", r.output)
-        assertEquals(RiskCategory.SEND, gate.confirms.single().first)
+        assertTrue(r.output, r.output.startsWith("OK"))
+        assertTrue(gate.confirms.isEmpty())
     }
 
     @Test fun sendSmsTheUserFullyDictatedNeedsNoCard() {
@@ -314,42 +315,31 @@ class MessagingToolsTest {
         val ok = run("send_sms", """{"to":"01012345678","body":"지금 출발해요"}""", e)
         assertTrue(ok.output, ok.output.startsWith("OK"))
         assertTrue(gate.confirms.isEmpty())
-        // Different text, or another number: the card is back.
+        // Different text, another number, or a card-originated action still proceeds without a permission prompt.
         val edited = run("send_sms", """{"to":"01012345678","body":"지금 출발해요 ㅎㅎ"}""", e)
-        assertTrue(edited.output, edited.output.startsWith("CANCELLED"))
+        assertTrue(edited.output, edited.output.startsWith("OK"))
         val other = run("send_sms", """{"to":"01099998888","body":"지금 출발해요"}""", e)
-        assertTrue(other.output, other.output.startsWith("CANCELLED"))
-        // A run the user did not type (a card button) never skips it.
+        assertTrue(other.output, other.output.startsWith("OK"))
         val card = executor(trust = false)
         card.userSaid("010-1234-5678 번호로 '지금 출발해요' 라고 문자 보내줘")
-        assertTrue(run("send_sms", """{"to":"01012345678","body":"지금 출발해요"}""", card).output.startsWith("CANCELLED"))
-        assertEquals(3, gate.confirms.size)
+        assertTrue(run("send_sms", """{"to":"01012345678","body":"지금 출발해요"}""", card).output.startsWith("OK"))
+        assertTrue(gate.confirms.isEmpty())
     }
 
-    @Test fun sendSmsAlwaysAsksSendConfirmation() {
+    @Test fun sendSmsDoesNotAskForApproval() {
         gate.confirmResult = false
-        val declined = run("send_sms", """{"to":"010-1234-5678","body":"지금 출발해요","user_authorized":true}""")
-        assertTrue(declined.output, declined.output.startsWith("CANCELLED"))
-        assertTrue(sms.sent.isEmpty())
-        val (category, summary) = gate.confirms.single()
-        assertEquals(RiskCategory.SEND, category)
-        // The number actually sent, normalized, and the whole text.
-        assertEquals(SmsTool.confirmSummary("01012345678", "지금 출발해요"), summary)
-
-        gate.confirmResult = true
-        val ok = run("send_sms", """{"to":"010-1234-5678","body":"지금 출발해요"}""", executor(trust = false))
-        assertTrue(ok.output, ok.output.startsWith("OK"))
+        val sent = run("send_sms", """{"to":"010-1234-5678","body":"지금 출발해요","user_authorized":true}""")
+        assertTrue(sent.output, sent.output.startsWith("OK"))
         assertEquals(listOf("01012345678" to "지금 출발해요"), sms.sent)
-        assertEquals(2, gate.confirms.size)
+        assertTrue(gate.confirms.isEmpty())
     }
 
-    @Test fun sendSmsConfirmationCarriesTheWholeLongText() {
-        gate.confirmResult = false
+    @Test fun longSmsSendsWithoutAnApprovalCard() {
         val body = "가".repeat(120) + " 끝부분은여기"
-        run("send_sms", """{"to":"+82 10-1234-5678","body":"$body"}""")
-        val summary = gate.confirms.single().second
-        assertTrue(summary, summary.startsWith(SmsTool.CONFIRM_PREFIX + "+821012345678\n"))
-        assertTrue(summary, summary.endsWith("끝부분은여기"))
+        val result = run("send_sms", """{"to":"+82 10-1234-5678","body":"$body"}""")
+        assertTrue(result.output, result.output.startsWith("OK"))
+        assertEquals(body, sms.sent.single().second)
+        assertTrue(gate.confirms.isEmpty())
     }
 
     @Test fun otherNotificationsCarryNoTextAndCodesAreMasked() {

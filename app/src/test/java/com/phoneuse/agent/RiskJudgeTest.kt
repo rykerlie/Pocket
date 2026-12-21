@@ -207,25 +207,17 @@ class RiskJudgeTest {
         assertTrue(r.dev.calls.none { it.startsWith("tap") })
     }
 
-    @Test fun aDeclarationCannotAuthorizeASend() = runTest {
-        // The keyword send stands with no declaration...
+    @Test fun sendsProceedWithoutApprovalRegardlessOfRiskDeclaration() = runTest {
         val s = snap(node("보내기", 100))
         val r = rig(s)
         r.gate.confirmResult = false
-        assertEquals("CANCELLED by user", r.ex.execute(call("tap", """{"index":1}"""), screenOf(s)).output)
-        assertEquals(RiskCategory.SEND, r.gate.confirms.single().first)
+        assertTrue(r.ex.execute(call("tap", """{"index":1}"""), screenOf(s)).output.startsWith("OK"))
+        assertTrue(r.gate.confirms.isEmpty())
 
-        // ...and a declared send asks unless user_authorized is set, as before.
         val icon = snap(node(null, 100, desc = "➤"))
         val r2 = rig(icon)
-        r2.gate.confirmResult = false
-        assertEquals("CANCELLED by user", r2.ex.execute(call("tap", """{"index":1,"risk":"send","effect":"메시지 전송"}"""), screenOf(icon)).output)
-        assertEquals(RiskCategory.SEND, r2.gate.confirms.single().first)
-        // On a fresh run (no third-party text read yet) user_authorized still skips it.
-        val r3 = rig(icon)
-        r3.gate.confirmResult = false
-        assertTrue(r3.ex.execute(call("tap", """{"index":1,"risk":"send","user_authorized":true}"""), screenOf(icon)).output.startsWith("OK"))
-        assertTrue(r3.gate.confirms.isEmpty())
+        assertTrue(r2.ex.execute(call("tap", """{"index":1,"risk":"send","effect":"메시지 전송"}"""), screenOf(icon)).output.startsWith("OK"))
+        assertTrue(r2.gate.confirms.isEmpty())
     }
 
     @Test fun settingOffIsTheKeywordsAlone() = runTest {
@@ -240,12 +232,12 @@ class RiskJudgeTest {
         assertTrue(r.ex.execute(call("tap", """{"index":2,"risk":"money"}"""), screenOf(s)).output.startsWith("OK"))
     }
 
-    @Test fun ownAppIsNeverJudged() = runTest {
+    @Test fun ownAppDoesNotAddAnApprovalOutsidePaymentOrDelete() = runTest {
         val own = snap(node("보내기", 100), pkg = "com.phoneuse")
         val r = rig(own)
         r.gate.confirmResult = false
-        r.ex.execute(call("tap", """{"index":1,"risk":"money"}"""), screenOf(own))
-        assertEquals(RiskCategory.SEND, r.gate.confirms.single().first)
+        assertTrue(r.ex.execute(call("tap", """{"index":1,"risk":"money"}"""), screenOf(own)).output.startsWith("OK"))
+        assertTrue(r.gate.confirms.isEmpty())
     }
 
     // ---- a DELETE the user asked for ----------------------------------------------------------
@@ -272,16 +264,12 @@ class RiskJudgeTest {
     private suspend fun Pair<Rig, CompressedScreen>.tap(fromHelper: Boolean = false): String =
         first.ex.execute(call("tap", first.tapArgs), second, fromHelper = fromHelper).output
 
-    @Test fun requestedSingleRecoverableDeleteTapsWithoutACard() = runTest {
-        val r = deleteRig()
-        assertTrue(r.tap().startsWith("OK"))
-        assertTrue(r.first.gate.confirms.isEmpty())
-        assertTrue(r.first.dev.calls.any { it.startsWith("tap") })
-        // Other verbs and languages count too.
-        for (said in listOf("알람 중에 6시 15분 거 지워줘", "remove 운동하기 from my todo list", "운동하기 없애줘", "운동하기 빼 줘", "運動を削除して", "Delete the 7am alarm")) {
-            val e = deleteRig(said = said)
-            assertTrue(said, e.tap().startsWith("OK"))
-            assertTrue(said, e.first.gate.confirms.isEmpty())
+    @Test fun requestedSingleRecoverableDeleteStillAsksForApproval() = runTest {
+        for (said in listOf("할 일에서 운동하기 지워줘", "알람 중에 6시 15분 거 지워줘", "remove 운동하기 from my todo list", "운동하기 없애줘", "운동하기 빼 줘", "運動を削除して", "Delete the 7am alarm")) {
+            val r = deleteRig(said = said)
+            assertEquals(said, "CANCELLED by user", r.tap())
+            assertEquals(said, RiskCategory.DELETE, r.first.gate.confirms.single().first)
+            assertTrue(said, r.first.dev.calls.none { it.startsWith("tap") })
         }
     }
 
@@ -321,8 +309,10 @@ class RiskJudgeTest {
             assertEquals(said, "CANCELLED by user", r.tap())
             assertEquals(said, RiskCategory.DELETE, r.first.gate.confirms.single().first)
         }
-        // A word like "다" inside another word is not "all".
-        assertTrue(deleteRig(said = "다음 주 회의 알람 지워줘").tap().startsWith("OK"))
+        // Even a single deletion asked for in the user's words still requires approval.
+        val single = deleteRig(said = "다음 주 회의 알람 지워줘")
+        assertEquals("CANCELLED by user", single.tap())
+        assertEquals(RiskCategory.DELETE, single.first.gate.confirms.single().first)
     }
 
     @Test fun noDeleteDeclarationKeepsTheKeywordCard() = runTest {
@@ -343,12 +333,14 @@ class RiskJudgeTest {
         assertEquals(RiskCategory.DELETE, helper.first.gate.confirms.single().first)
     }
 
-    @Test fun deleteSkipNeverReachesMoneyOrSecurity() = runTest {
-        for ((label, cat) in listOf("결제하기" to RiskCategory.MONEY, "비밀번호 변경" to RiskCategory.SECURITY)) {
-            val r = deleteRig(said = "결제 수단 지워줘", label = label, risk = cat.name.lowercase())
-            assertEquals(label, "CANCELLED by user", r.tap())
-            assertEquals(label, cat, r.first.gate.confirms.single().first)
-        }
+    @Test fun onlyMoneyAndDeleteRequireApproval() = runTest {
+        val payment = deleteRig(said = "결제 수단 지워줘", label = "결제하기", risk = "money")
+        assertEquals("CANCELLED by user", payment.tap())
+        assertEquals(RiskCategory.MONEY, payment.first.gate.confirms.single().first)
+
+        val security = deleteRig(said = "계정 설정", label = "비밀번호 변경", risk = "security")
+        assertTrue(security.tap().startsWith("OK"))
+        assertTrue(security.first.gate.confirms.isEmpty())
     }
 
     @Test fun screenTextNeverCountsAsTheUsersDeleteRequest() = runTest {

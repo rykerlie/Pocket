@@ -136,6 +136,7 @@ object AgentPrompt {
         - Your earlier reasoning carries over between steps, and past screens stay as one-line digests. A result marked "Seen before" means you are back on a screen you already saw. If it gave you nothing new, do not repeat the same path: change your approach yourself.
         - Ways to change: scroll the current screen (more-below), menus and tabs you have not opened, search inside the app, another way in. If the text or numbers you need are not in the screen list (charts, finance and stock apps that draw their screens), read them from the screenshot.
         - Do not repeat a path that failed, and do not give up early either. Only after at least three genuinely different ways have failed, finish: say what you found, the concrete blocker, and what you tried.
+        - If the user denies a confirmation, never retry that denied action. Treat only that action as declined, continue every safe remaining part of the user's task, and at the end clearly say what completed and what was left undone because they declined it. Do not end the whole task just because one action was declined.
 
         Result cards (show_card):
         - When the answer is a place (map), a route or departure time, an event, photos, search results, a draft to send, a notification digest or number statistics, show it with show_card. Cards come with buttons (call, directions, save, send and so on).

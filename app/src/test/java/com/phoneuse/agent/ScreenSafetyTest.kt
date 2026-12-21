@@ -58,12 +58,13 @@ class ScreenSafetyTest {
         assertTrue(gate.confirms.isEmpty())
     }
 
-    @Test fun englishAllowUsesTheConsentText() = runTest {
+    @Test fun securityConsentDoesNotAskForApprovalInPaymentDeleteOnlyMode() = runTest {
         val s = ScreenSnapshot("com.app", 1080, 2400, listOf(text("Notes wants to access your Google Account", 100), button("Cancel", 200), button("Allow", 300)))
-        val (_, gate, ex) = setup(s)
-        gate.confirmResult = false
-        ex.execute(call("tap", """{"index":3}"""), TreeCompressor.compress(s))
-        assertEquals(RiskCategory.SECURITY, gate.confirms.single().first)
+        val (dev, gate, ex) = setup(s)
+        val result = ex.execute(call("tap", """{"index":3}"""), TreeCompressor.compress(s))
+        assertTrue(result.output, result.output.startsWith("OK"))
+        assertTrue(gate.confirms.isEmpty())
+        assertTrue(dev.inner.calls.any { it.startsWith("tap") })
     }
 
     private val screen = ScreenSnapshot("com.app", 1080, 2400, listOf(button("A", 100), button("B", 200)))

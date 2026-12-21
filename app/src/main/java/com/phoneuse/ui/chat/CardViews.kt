@@ -115,8 +115,6 @@ fun ConfirmDetails(copy: ConfirmCopy) {
                     style = MonoStyle,
                     fontSize = 12.5.sp,
                     color = pu.text2,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(vertical = 3.dp),
                 )
             } else {
@@ -139,6 +137,9 @@ fun ChatCardView(card: ChatCard, onAnswer: (Long, String) -> Unit, modifier: Mod
                 CardHeader(look.icon, look.fg, look.soft, copy.kicker, copy.question)
                 ConfirmDetails(copy)
                 copy.note?.let { Text(it, fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub) }
+                if (card.category != RiskCategory.DELETE) {
+                    Text(confirmationWaitNote(), fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub)
+                }
                 ButtonPair {
                     PuButton(tr("Deny", "거부"), { onAnswer(card.id, ChatUserGate.CONFIRM_NO) }, Modifier.weight(1f), ButtonKind.OUTLINE)
                     PuButton(

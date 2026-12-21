@@ -1,12 +1,15 @@
 package com.phoneuse.overlay
 
 import com.phoneuse.agent.ServiceUnavailableException
+import com.phoneuse.app.ConfirmationTimeoutGate
 import com.phoneuse.risk.RiskCategory
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,7 +40,7 @@ class OverlayUserGateTest {
         val sink = FakeSink()
         val gate = OverlayUserGate(sink)
         val result = async { gate.confirm(RiskCategory.MONEY, "결제") }
-        advanceUntilIdle()
+        runCurrent()
         val card = sink.state.value.card as DockCard.Confirm
         assertEquals(AgentPhase.WAITING_USER, sink.state.value.phase)
 
@@ -49,6 +52,23 @@ class OverlayUserGateTest {
         assertFalse(result.await())
         assertNull(sink.state.value.card)
         assertEquals(AgentPhase.THINKING, sink.state.value.phase)
+    }
+
+    @Test
+    fun unansweredConfirmationExpiresAndReleasesTheOverlay() = runTest {
+        val sink = FakeSink()
+        val gate = OverlayUserGate(sink)
+        val timedGate = ConfirmationTimeoutGate(gate, timeoutMs = 1_000)
+        val result = async { timedGate.confirm(RiskCategory.DELETE, "remove old file") }
+        runCurrent()
+        val card = sink.state.value.card!!
+        assertEquals(AgentPhase.WAITING_USER, sink.state.value.phase)
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertFalse(result.await())
+        assertNull(sink.state.value.card)
+        assertEquals(AgentPhase.THINKING, sink.state.value.phase)
+        assertFalse(sink.onCardResult(card.id, OverlayUserGate.CONFIRM_YES))
     }
 
     @Test

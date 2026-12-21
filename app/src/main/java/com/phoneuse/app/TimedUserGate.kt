@@ -4,10 +4,22 @@ import com.phoneuse.agent.UserGate
 import com.phoneuse.risk.RiskCategory
 import kotlinx.coroutines.withTimeoutOrNull
 
+/** Bounds only confirmations for interactive runs; unanswered actions are safely denied and the run can continue. */
+class ConfirmationTimeoutGate(
+    private val inner: UserGate,
+    private val timeoutMs: Long = UserGate.CONFIRM_TIMEOUT_MS,
+) : UserGate {
+    override suspend fun confirm(category: RiskCategory, summary: String): Boolean =
+        withTimeoutOrNull(timeoutMs) { inner.confirm(category, summary) } ?: false
+
+    override suspend fun ask(question: String, options: List<String>): String = inner.ask(question, options)
+
+    override suspend fun handToUser(reason: String) = inner.handToUser(reason)
+}
+
 /**
- * A routine run's gate: the user may not be looking, so each question first calls [onWaiting] (a "확인이
- * 필요해요" notification) and an unanswered one ends after [timeoutMs] as a refusal, so the runner is not held
- * forever by a routine nobody is watching.
+ * A routine run's gate: the user may not be looking, so each question first calls [onWaiting] and an unanswered
+ * one ends after [timeoutMs] as a refusal, so the runner is not held forever by a routine nobody is watching.
  */
 class TimedUserGate(
     private val inner: UserGate,

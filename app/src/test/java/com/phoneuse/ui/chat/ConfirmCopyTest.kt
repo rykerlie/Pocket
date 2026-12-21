@@ -15,6 +15,19 @@ import java.time.DayOfWeek
 
 class ConfirmCopyTest {
     @Test
+    fun terminalDeleteCardShowsTheCommandAndExplainsThePause() {
+        val command = "rm /tmp/old.apk"
+        val copy = confirmCopy(RiskCategory.DELETE, "Run in terminal: $command")
+        assertEquals("터미널 명령 · 실행 전 확인", copy.kicker)
+        assertEquals("이 명령은 데이터를 삭제할 수 있어요. 실행할까요?", copy.question)
+        assertEquals(listOf(command), copy.details)
+        assertTrue(copy.monoDetails)
+        assertEquals("명령 실행", copy.allowLabel)
+        assertTrue(copy.note!!.contains("선택을 기다리는 동안"))
+        assertTrue(copy.note!!.contains("거부하면 이 명령만 막고"))
+    }
+
+    @Test
     fun trashSummaryBecomesPathList() {
         val copy = confirmCopy(RiskCategory.DELETE, "휴지통으로 이동: Download/a.apk, Download/b.apk")
         assertEquals("삭제 확인", copy.kicker)

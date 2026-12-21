@@ -9,6 +9,11 @@ import com.phoneuse.phone.SmsTool
 import com.phoneuse.risk.RiskCategory
 
 /** Wording of a confirmation card, shared by the chat screen and the overlay. */
+fun confirmationWaitNote(): String = tr(
+    "The task is paused for your choice. If you don't answer, this action is skipped and safe remaining steps continue.",
+    "선택을 기다리는 동안 작업은 멈춰 있어요. 답이 없으면 이 작업을 건너뛰고 안전하게 할 수 있는 나머지를 계속해요.",
+)
+
 data class ConfirmCopy(
     /** The small coloured label, e.g. "삭제 확인". */
     val kicker: String,
@@ -22,6 +27,19 @@ data class ConfirmCopy(
 )
 
 fun confirmCopy(category: RiskCategory, summary: String): ConfirmCopy {
+    if (category == RiskCategory.DELETE && summary.startsWith("Run in terminal: ")) {
+        return ConfirmCopy(
+            kicker = tr("Terminal command · review before running", "터미널 명령 · 실행 전 확인"),
+            question = tr("This command may delete data. Run it?", "이 명령은 데이터를 삭제할 수 있어요. 실행할까요?"),
+            details = listOf(summary.removePrefix("Run in terminal: ")),
+            monoDetails = true,
+            note = tr(
+                "The task is paused for your choice. Deny to skip this command; if you don't answer, it will be skipped and safe remaining steps continue.",
+                "선택을 기다리는 동안 작업은 멈춰 있어요. 거부하면 이 명령만 건너뛰어요. 답이 없으면 이 명령을 건너뛰고 안전하게 할 수 있는 나머지 작업을 계속해요.",
+            ),
+            allowLabel = tr("Run command", "명령 실행"),
+        )
+    }
     val trash = if (category == RiskCategory.DELETE) FileModule.parseTrash(summary) else null
     if (trash != null) {
         val (paths, extra) = trash
@@ -31,7 +49,10 @@ fun confirmCopy(category: RiskCategory, summary: String): ConfirmCopy {
             question = tr("Move $total file${if (total == 1) "" else "s"} to the trash?", "파일 ${total}개를 휴지통으로 옮길까요?"),
             details = paths + listOfNotNull(if (extra > 0) tr("$extra more", "외 ${extra}개") else null),
             monoDetails = true,
-            note = tr("Moves them to the app's trash folder (.PhoneUseTrash). You can restore them later.", "앱 휴지통 폴더(.PhoneUseTrash)로 옮겨요. 나중에 되돌릴 수 있어요."),
+            note = tr(
+                "The task is paused for your choice. Moves them to the app's trash folder (.PhoneUseTrash); you can restore them later. Deny or don't answer to skip only this action.",
+                "선택을 기다리는 동안 작업은 멈춰 있어요. 앱 휴지통 폴더(.PhoneUseTrash)로 옮겨서 나중에 되돌릴 수 있어요. 거부하거나 답이 없으면 이 작업만 건너뛰어요.",
+            ),
             allowLabel = tr("Move to trash", "휴지통으로 옮기기"),
         )
     }
@@ -102,7 +123,17 @@ fun confirmCopy(category: RiskCategory, summary: String): ConfirmCopy {
     return when (category) {
         RiskCategory.MONEY -> ConfirmCopy(tr("Confirm payment", "결제 확인"), tr("This leads to a payment. Continue?", "결제로 이어지는 동작이에요. 진행할까요?"), details, false, null, tr("Allow payment", "결제 허용"))
         RiskCategory.SECURITY -> ConfirmCopy(tr("Confirm security action", "보안 확인"), tr("This affects your account or permissions. Continue?", "계정·권한에 관한 동작이에요. 진행할까요?"), details, false, null, tr("Allow", "허용"))
-        RiskCategory.DELETE -> ConfirmCopy(tr("Confirm delete", "삭제 확인"), tr("This deletes something. Continue?", "지우는 동작이에요. 진행할까요?"), details, false, null, tr("Allow delete", "삭제 허용"))
+        RiskCategory.DELETE -> ConfirmCopy(
+            tr("Confirm delete", "삭제 확인"),
+            tr("This deletes something. Continue?", "지우는 동작이에요. 진행할까요?"),
+            details,
+            false,
+            tr(
+                "The task is paused for your choice. Deny or don't answer to skip only this action; safe remaining steps can continue.",
+                "선택을 기다리는 동안 작업은 멈춰 있어요. 거부하거나 답이 없으면 이 작업만 건너뛰고 안전하게 할 수 있는 나머지를 계속해요.",
+            ),
+            tr("Delete", "삭제"),
+        )
         RiskCategory.SEND -> ConfirmCopy(tr("Confirm send", "전송 확인"), tr("Send it as is?", "이대로 보낼까요?"), details, false, null, tr("Send", "보내기"))
         RiskCategory.CHANGE -> ConfirmCopy(tr("Confirm change", "변경 확인"), tr("This changes a phone setting. Go ahead?", "폰 설정을 바꿔요. 이대로 할까요?"), details, false, null, tr("Continue", "진행"))
     }

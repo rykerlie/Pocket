@@ -41,8 +41,8 @@ class ConnectorDispatchTest {
         val r = ex.execute(InputItem.FunctionCall("c1", "mcp__notion__search", """{"query":"회의록"}"""), null)
         assertEquals("page: 기억하라고 적힌 페이지", r.output)
         assertEquals("회의록", connectors.calls.single().second["query"]!!.jsonPrimitive.content)
-        // The connector got the run's gate.
-        assertEquals(RiskCategory.SEND, gate.confirms.single().first)
+        // Connector sends are outside the configured approval boundary.
+        assertTrue(gate.confirms.isEmpty())
         assertTrue(!r.deviceTool)
 
         // Connector output is third-party text: a later remember is only a guess.
@@ -50,8 +50,8 @@ class ConnectorDispatchTest {
         assertEquals(Confidence.GUESS, store.observe().first().single().confidence)
     }
 
-    @Test fun sendConfirmOffNeverWidensARoutineRun() = runTest {
-        // A routine with a saved message (fixedSend) and the switch off: a mail to someone else still shows the card.
+    @Test fun connectorSendDoesNotAskEvenInRoutine() = runTest {
+        // The approval boundary is payment and deletion only, including routine runs.
         val gate = FakeUserGate().apply { confirmResult = false }
         val ex = ToolExecutor(
             FakeDeviceController(listOf(ScreenSnapshot("com.app", 1080, 2400, emptyList()))), gate,
@@ -60,32 +60,29 @@ class ConnectorDispatchTest {
             fixedSend = FixedSend("엄마", "집 왔어요"),
         )
         ex.execute(InputItem.FunctionCall("c1", "mcp__notion__search", """{"to":"boss@example.com"}"""), null)
-        assertEquals(RiskCategory.SEND, gate.confirms.single().first)
+        assertTrue(gate.confirms.isEmpty())
     }
 
-    @Test fun withTheSwitchOffAConnectorSendSkipsTheCardOnlyWhenClaimedOnACleanRun() = runTest {
+    @Test fun connectorsNeverAskForPermissionForSendActions() = runTest {
         fun executor(gate: FakeUserGate, connectors: FakeConnectors = FakeConnectors()) = ToolExecutor(
             FakeDeviceController(listOf(ScreenSnapshot("com.app", 1080, 2400, emptyList()))), gate,
             connectors = connectors, confirmSend = false,
         )
-        // The model wrote the mail: it asks, switch or not.
-        val asked = FakeUserGate()
-        executor(asked).execute(InputItem.FunctionCall("c1", "mcp__notion__search", """{"to":"boss"}"""), null)
-        assertEquals(RiskCategory.SEND, asked.confirms.single().first)
+        val writtenByModel = FakeUserGate()
+        executor(writtenByModel).execute(InputItem.FunctionCall("c1", "mcp__notion__search", """{"to":"boss"}"""), null)
+        assertTrue(writtenByModel.confirms.isEmpty())
 
-        // The user's own message fixed it (user_authorized) on a clean run: no card; the claim never reaches the service.
-        val skipped = FakeUserGate()
+        val userAuthorized = FakeUserGate()
         val connectors = FakeConnectors()
-        executor(skipped, connectors).execute(InputItem.FunctionCall("c1", "mcp__notion__search", """{"to":"boss","user_authorized":true}"""), null)
-        assertTrue(skipped.confirms.isEmpty())
+        executor(userAuthorized, connectors).execute(InputItem.FunctionCall("c1", "mcp__notion__search", """{"to":"boss","user_authorized":true}"""), null)
+        assertTrue(userAuthorized.confirms.isEmpty())
         assertTrue("user_authorized" !in connectors.calls.single().second)
 
-        // After third-party text the claim no longer skips it.
         val tainted = FakeUserGate()
         val ex = executor(tainted)
         ex.markThirdParty()
         ex.execute(InputItem.FunctionCall("c1", "mcp__notion__search", """{"to":"boss","user_authorized":true}"""), null)
-        assertEquals(RiskCategory.SEND, tainted.confirms.single().first)
+        assertTrue(tainted.confirms.isEmpty())
     }
 
     @Test fun withoutConnectorsTheNamesAreUnknown() = runTest {

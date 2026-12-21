@@ -76,12 +76,8 @@ class ToolExecutor(
     messaging: MessagingAccess? = null,
     /** make_routine; null leaves it out. */
     routines: RoutineAccess? = null,
-    /**
-     * Settings "메시지 보내기 전 확인" (see [ConfirmPolicy]): false lets SEND and CHANGE go without a card. It applies
-     * only where the user wrote the request ([trustUserAuthorized]); send_sms, MONEY and SECURITY always ask, and
-     * DELETE asks unless the user asked for that deletion ([deleteSkips]).
-     */
-    confirmSend: Boolean = true,
+    /** Settings: also ask before non-delete and non-payment risk actions; off by default. */
+    private val confirmSend: Boolean = false,
     /** Settings "모델에 보내는 화면 내용: 글자만": false keeps screenshots out of the run (the screen tree still goes). */
     private val screenshots: Boolean = true,
     /**
@@ -101,15 +97,8 @@ class ToolExecutor(
     /** Settings "Screen control": false leaves the screen tools out of the offered list (see [ScreenGate]). */
     private val screenControl: Boolean = true,
 ) {
-    /**
-     * The gate for every confirmation the setting may skip; send_sms keeps [gate] (it always asks). Decided at each
-     * confirmation: a card is skipped only while the switch is off, the user wrote the request, the history is clean
-     * and this run has not read third-party text so far (a screen, a notification, a mail). A routine run ignores the
-     * switch (its only skip is its own [fixedSend] match; the runner also passes confirmSend for every routine).
-     */
-    private val confirming: UserGate = ConfirmPolicyGate(gate) {
-        confirmSend || !trustUserAuthorized || historyTainted || runThirdParty || fixedSend != null
-    }
+    /** Routes delete and payment approvals always; the setting optionally adds other risk categories. */
+    private val confirming: UserGate = ConfirmPolicyGate(gate) { confirmSend }
     /** Third-party text entered this run itself (history aside). */
     @Volatile private var runThirdParty = false
 
@@ -147,16 +136,6 @@ class ToolExecutor(
         val text = norm(body)
         if (text.isEmpty() || !words.contains(text)) return false
         return if (to.none(Char::isLetter)) saysNumber(words, to) else saysName(words, to)
-    }
-
-    /**
-     * Whether the user's own words in this run ask for a deletion (a delete verb in [userWords]). Deterministic: what
-     * the run read on screens never counts. Never in a routine or card-started run, and never for the helper.
-     */
-    fun userAskedDelete(): Boolean {
-        if (!trustUserAuthorized || helperCall || fixedSend != null) return false
-        val words = userWords.toString()
-        return DELETE_VERBS_CJK.any { it in words } || DELETE_VERBS_EN.containsMatchIn(words)
     }
 
     /**
@@ -202,26 +181,6 @@ class ToolExecutor(
             (email == null || norm(email).let { it.isNotEmpty() && it in words })
     }
 
-    /**
-     * A DELETE that may go without a card: the user asked for a deletion ([userAskedDelete]) and the model declares
-     * this one is what they named, a single item (or exactly those named) and recoverable, and no permanent or bulk
-     * word ([RiskGuard.irreversible]) is on the control or its dialog. No judgment (off, slow, failed): the card.
-     */
-    private fun deleteSkips(judgment: RiskJudge.Judgment?, vararg texts: String?): Boolean =
-        judgment != null && judgment.category == RiskCategory.DELETE && judgment.requested && !judgment.bulk &&
-            !judgment.irreversible && userAskedDelete() && !userAskedBulkDelete() &&
-            !RiskGuard.irreversible(*texts, judgment.effect)
-
-    /**
-     * Whether the user's words ask to delete everything or many items ("전부 삭제", "delete all"). Such a request is
-     * carried out one item at a time, and each single delete may look requested and not bulk to the model, so it keeps
-     * the card on every step.
-     */
-    private fun userAskedBulkDelete(): Boolean {
-        val words = norm(userWords.toString())
-        return BULK_WORDS_CJK.any { it in words } || BULK_WORDS_EN.containsMatchIn(words)
-    }
-
     /** True while the delegate helper's call runs: the helper never saw the user's words (see [userAuthorized]). */
     private var helperCall = false
 
@@ -231,7 +190,7 @@ class ToolExecutor(
             device, gate, confirming, files, memory, phone, messaging, routines, connectors,
             runTainted = { runThirdParty }, historyTainted = historyTainted,
             screen = if (screenControl) ScreenModule() else ScreenGate(ScreenModule()), context = appContext,
-            userFixedSend = ::userFixedSend, userAskedDelete = ::userAskedDelete,
+            userFixedSend = ::userFixedSend,
             userAskedCall = ::userAskedCall, userAskedAlarm = ::userAskedAlarm, userAskedTimer = ::userAskedTimer,
             userGaveContact = ::userGaveContact,
         ),
@@ -462,7 +421,7 @@ class ToolExecutor(
                 // never approves a send without seeing what goes.
                 val gated = allowed(tool, index, now, args, typed = text)
                 if (gated == Gate.DENIED) return null
-                if (args.bool("submit") == true && !userAuthorized(args, now, index, text) &&
+                if (confirmSend && args.bool("submit") == true && !userAuthorized(args, now, index, text) &&
                     gated != Gate.CONFIRMED_SEND && !isSearchField(node) &&
                     !confirmOnScreen(now, RiskCategory.SEND, tr("Type and send: \"${preview(text, SEND_PREVIEW_CHARS)}\"", "입력 후 전송: \"${preview(text, SEND_PREVIEW_CHARS)}\""))
                 ) {
@@ -890,11 +849,7 @@ class ToolExecutor(
         // The model's own declaration may add risk or clear a weak keyword hit; without one the keywords decide alone.
         val judgment = if (inlineRisk && RiskJudge.judges(tool, screen.packageName)) RiskJudge.fromArgs(args) else null
         val cat = RiskCombine.combine(match, judgment) ?: return null
-        val needsConfirm = when (cat) {
-            RiskCategory.SEND -> tool in TWO_FINGER_TOOLS || !userAuthorized(args, screen, index.takeIf { typed != null }, typed)
-            RiskCategory.DELETE -> tool in TWO_FINGER_TOOLS || !deleteSkips(judgment, label, context, name, screen.packageName)
-            else -> true
-        }
+        val needsConfirm = cat in ConfirmPolicy.ALWAYS_CONFIRM || confirmSend
         return if (needsConfirm) Confirmation(cat, cardControl(tool, name, context, typed), judgment?.effect) else null
     }
 
@@ -1468,10 +1423,6 @@ class ToolExecutor(
         /** Whitespace collapsed to single spaces, trimmed, lower case (comparing sent text with the user's words). */
         private fun norm(s: String) = s.replace(Regex("\\s+"), " ").trim().lowercase()
 
-        /** Delete verbs in the user's own words (normalized, see [norm]) that make a DELETE skippable ([userAskedDelete]). */
-        private val DELETE_VERBS_CJK = listOf("삭제", "지워", "지우", "제거", "없애", "빼줘", "빼 줘", "削除", "删除", "刪除")
-        private val DELETE_VERBS_EN = Regex("""(?<![a-z])(?:delete|remove|erase|clear)""")
-
         /** A phone number as people write it inside a sentence: digits with spaces, dashes, dots or brackets between them. */
         private val NUMBER_TOKEN = Regex("""\+?[0-9][0-9 ().\-]*[0-9]""")
 
@@ -1536,13 +1487,6 @@ class ToolExecutor(
         )
         private val TIMER_WORDS_CJK = listOf("타이머", "タイマー", "计时", "計時", "定时", "倒计时")
         private val TIMER_WORDS_EN = Regex("""(?<![a-z])(?:timers?|countdown)(?![a-z])""")
-
-        /** Words for "all / many" in the user's request that make a delete bulk ([userAskedBulkDelete]). */
-        private val BULK_WORDS_CJK = listOf(
-            "전부", "모두", "모든", "싹 ", "싹다", "다 지", "다 삭제", "다 없애", "다 제거", "다 빼", "다지워", "다삭제",
-            "全部", "すべて", "全て", "所有",
-        )
-        private val BULK_WORDS_EN = Regex("""(?<![a-z])(?:all|every|everything|each)(?![a-z])""")
 
         private val SENSITIVE_FIELD = Regex(
             """카드\s*번호|주민\s*(등록)?\s*번호|보안\s*코드|외국인\s*등록\s*번호|(?<![a-z])(cvc|cvv|card[\s_-]*(number|no)|security[\s_-]*code|ssn)(?![a-z])""",

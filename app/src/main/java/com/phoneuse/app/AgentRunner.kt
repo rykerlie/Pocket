@@ -574,9 +574,9 @@ class AgentRunner(
                 ToolExecutor(
                     LiveDeviceController,
                     RoutingUserGate(overlay.gate, chatGate) { overlay.active }.let { gate ->
-                        // Nobody may be watching a routine: say a question is waiting, and give up after a while.
+                        // Interactive confirmations expire as a safe denial; routines keep their longer unattended window.
                         if (source != Source.ROUTINE) {
-                            gate
+                            ConfirmationTimeoutGate(gate)
                         } else {
                             // The waiting card is announced by announceCards (with Approve / Deny where allowed).
                             TimedUserGate(gate, TimedUserGate.ROUTINE_TIMEOUT_MS)
@@ -598,7 +598,7 @@ class AgentRunner(
                     routines = routineAccess(),
                     historyTainted = historyTainted,
                     // The switch never widens a routine run: nobody wrote this request just now.
-                    confirmSend = settings.confirmSend.first() || source == Source.ROUTINE,
+                    confirmSend = settings.confirmSend.first(),
                     screenshots = settings.screenContent.first() == ScreenContent.ALL,
                     fixedSend = routine?.fixedSend,
                     appContext = context,

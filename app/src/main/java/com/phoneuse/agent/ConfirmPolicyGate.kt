@@ -2,26 +2,16 @@ package com.phoneuse.agent
 
 import com.phoneuse.risk.RiskCategory
 
-/**
- * The confirmations Settings "메시지 보내기 전 확인" can switch off: SEND (messages, mail, posts) and CHANGE (alarm,
- * wallpaper). MONEY, SECURITY and DELETE are the user's own always-confirm scope and always ask here; the one
- * exception is upstream: ToolExecutor lets a DELETE through without reaching the gate when the user's own words
- * asked for it and the AI judge calls it that single recoverable item (see ToolExecutor.deleteSkips).
- */
+/** Deletes and money movement always require approval; the setting can add approval for other risk categories. */
 object ConfirmPolicy {
-    val SWITCHABLE: Set<RiskCategory> = setOf(RiskCategory.SEND, RiskCategory.CHANGE)
+    val ALWAYS_CONFIRM: Set<RiskCategory> = setOf(RiskCategory.MONEY, RiskCategory.DELETE)
 
-    /** Whether [category] asks the user, given whether confirmations are required ([confirmSend]). */
-    fun asks(category: RiskCategory, confirmSend: Boolean): Boolean = confirmSend || category !in SWITCHABLE
+    /** Whether [category] asks the user under the selected setting. */
+    fun asks(category: RiskCategory, confirmSend: Boolean): Boolean =
+        category in ALWAYS_CONFIRM || confirmSend
 }
 
-/**
- * [inner], except that a confirmation [ConfirmPolicy] does not ask for passes without a card. [confirmSend] is read
- * at each confirmation, so taint a run picks up on the way (third-party text) turns the cards back on at once.
- *
- * A SEND is skipped only for a call that claimed user_authorized ([claimed], see [forClaim]): the user's own message
- * fixed the recipient and the content. A send whose content the model wrote always asks, switch or not.
- */
+/** Applies the delete/payment-only default and optional extra confirmation setting before routing a prompt. */
 class ConfirmPolicyGate(
     private val inner: UserGate,
     private val claimed: Boolean = false,
@@ -31,11 +21,8 @@ class ConfirmPolicyGate(
     fun forClaim(userAuthorized: Boolean): ConfirmPolicyGate =
         if (userAuthorized == claimed) this else ConfirmPolicyGate(inner, userAuthorized, confirmSend)
 
-    override suspend fun confirm(category: RiskCategory, summary: String): Boolean = when {
-        category == RiskCategory.SEND && !claimed -> inner.confirm(category, summary)
-        ConfirmPolicy.asks(category, confirmSend()) -> inner.confirm(category, summary)
-        else -> true
-    }
+    override suspend fun confirm(category: RiskCategory, summary: String): Boolean =
+        if (ConfirmPolicy.asks(category, confirmSend())) inner.confirm(category, summary) else true
 
     override suspend fun ask(question: String, options: List<String>): String = inner.ask(question, options)
 

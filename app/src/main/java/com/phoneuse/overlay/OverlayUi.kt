@@ -84,6 +84,7 @@ import com.phoneuse.ui.chat.CardHeader
 import com.phoneuse.ui.chat.ConfirmDetails
 import com.phoneuse.ui.chat.OptionButtons
 import com.phoneuse.ui.chat.confirmCopy
+import com.phoneuse.ui.chat.confirmationWaitNote
 import com.phoneuse.ui.chat.look
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.ButtonPair
@@ -519,6 +520,9 @@ private fun ColumnScope.CardBody(card: DockCard, onResult: (String) -> Unit) {
             CardHeader(look.icon, look.fg, look.soft, copy.kicker, copy.question)
             ConfirmDetails(copy)
             copy.note?.let { Text(it, fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub) }
+            if (card.category != RiskCategory.DELETE) {
+                Text(confirmationWaitNote(), fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub)
+            }
             ButtonPair {
                 PuButton(tr("Deny", "거부"), { onResult(OverlayUserGate.CONFIRM_NO) }, Modifier.weight(1f), ButtonKind.OUTLINE)
                 PuButton(

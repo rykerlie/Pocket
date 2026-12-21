@@ -194,7 +194,7 @@ fun SettingsScreen(
     var shorten by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val modelAuto by settings.modelAuto.collectAsState(true)
     val retention by settings.retentionDays.collectAsState(0)
-    val confirmSend by settings.confirmSend.collectAsState(true)
+    val confirmSend by settings.confirmSend.collectAsState(false)
     val riskJudge by settings.riskJudge.collectAsState(true)
     val understand by settings.understandNotifications.collectAsState(true)
     val assistAction by settings.assistAction.collectAsState(SettingsStore.DEFAULT_ASSIST_ACTION)
@@ -309,13 +309,12 @@ fun SettingsScreen(
 
             Section(tr("Phone control", "폰 조작"))
             Group {
-                // Money, security and deletion are the user's always-confirm scope.
                 LockRow(tr("Confirm before payments and transfers", "결제 · 송금 전 확인"), first = true)
                 LockRow(tr("You enter passwords yourself", "비밀번호 입력은 직접"))
                 LockRow(tr("Confirm before deleting", "삭제 전 확인"))
                 SwitchRow(
-                    tr("Confirm before sending messages", "메시지 보내기 전 확인"),
-                    tr("Asks before sending messages or mail, calling, posting, or changing alarms and wallpaper. A call, alarm or timer you asked for yourself, or a text you dictated word for word, goes ahead without asking. Off: still confirms in tasks that read SMS or outside content", "메시지·메일·전화·게시, 알람·배경화면을 바꾸기 전에 물어봐요. 직접 요청한 전화·알람·타이머와 내용까지 그대로 불러 준 문자는 묻지 않고 진행해요. 꺼도 문자(SMS)나 외부 내용을 읽은 작업에서는 확인해요"),
+                    tr("Confirm before other actions", "그 외 작업 전 확인"),
+                    tr("Also ask before sending messages or email, calls, alarms, security actions, and other changes. Off by default.", "문자·메일 전송, 전화, 알람, 보안 작업 및 기타 변경도 확인해요. 기본값은 꺼짐이에요."),
                     confirmSend,
                 ) { v -> scope.launch { settings.setConfirmSend(v) } }
                 SwitchRow(

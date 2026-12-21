@@ -159,11 +159,10 @@ class SettingsStore internal constructor(
     /** Settings "대화 기록 보관": days to keep a conversation after its last message; 0 = forever (the default). */
     val retentionDays: Flow<Int> = store.data.map { prefs -> prefs[RETENTION]?.takeIf { it in RETENTION_OPTIONS } ?: 0 }
 
-    /**
-     * Settings "메시지 보내기 전 확인": SEND (messages, mail, posts) and CHANGE (alarm, wallpaper) ask first; on by
-     * default. MONEY, SECURITY and DELETE always ask, and send_sms always asks, whatever this says.
+    /** Settings "Confirm before other actions": additionally asks before SEND and CHANGE actions; off by default.
+     * MONEY and DELETE always ask regardless of this preference.
      */
-    val confirmSend: Flow<Boolean> = store.data.map { it[CONFIRM_SEND] ?: true }
+    val confirmSend: Flow<Boolean> = store.data.map { it[CONFIRM_SEND] ?: false }
 
     /**
      * Settings "AI 안전 검사": the acting model's own declaration of what a tap or typing will do counts on top of the

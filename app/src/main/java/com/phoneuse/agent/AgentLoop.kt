@@ -294,10 +294,22 @@ class AgentLoop(
 
         var step = 0
         var apiCallNumber = 0
+        // A rejected action must not make the agent silently end the entire task. Give it one forced turn to
+        // continue safe remaining work; never authorize or repeat the rejected action.
+        var declinedActionNeedsFollowThrough = false
+        var followThroughRequested = false
+        val declinedActions = ArrayList<String>()
+        fun finalWithDeclinedNote(text: String): String = if (declinedActions.isEmpty()) text else {
+            val actions = declinedActions.distinct().take(3).joinToString("; ")
+            text + tr(
+                "\n\nNot completed: $actions. It was denied or timed out, so I left it undone.",
+                "\n\n완료하지 못한 작업: $actions. 거부되었거나 시간이 지나 실행하지 않았어요.",
+            )
+        }
         // The screen of the last step may still change (see Speculation); the next model call watches it.
         var watch: ScreenWatch? = null
         var overflowRetried = false
-        while (true) {
+        agentLoop@ while (true) {
             addSteering(input)
             if (step >= maxSteps) throw Fail(tr("Step limit exceeded", "단계 한도 초과"))
             step++
@@ -373,7 +385,14 @@ class AgentLoop(
                     input += InputItem.AssistantText(text)
                     continue
                 }
-                emit(AgentEvent.Finished(text))
+                if (declinedActionNeedsFollowThrough && !followThroughRequested) {
+                    followThroughRequested = true
+                    input += InputItem.DeveloperText(
+                        "A confirmation was declined. Do not repeat or work around that action. Before ending, continue any safe remaining parts of the user's original task; if none remain possible, explain exactly what was left undone."
+                    )
+                    continue
+                }
+                emit(AgentEvent.Finished(finalWithDeclinedNote(text)))
                 return
             }
             // The model's own reasoning goes back in, so the next step remembers its plan and what it tried.
@@ -460,6 +479,19 @@ class AgentLoop(
                 // The user wrote while the run was finishing: it goes on with the new instruction instead.
                 val overridden = result.finishedSummary != null && !steering.closeIfEmpty()
                 val output = if (overridden) NOT_FINISHED else result.output
+                if (!overridden && isUnapprovedAction(output)) {
+                    declinedActionNeedsFollowThrough = true
+                    followThroughRequested = false
+                    declinedActions += description.take(180)
+                    emit(AgentEvent.Acting(tr(
+                        "That action wasn't approved. Skipping it and continuing safe remaining work.",
+                        "승인되지 않은 작업은 건너뛰고, 가능한 나머지 작업을 계속할게요.",
+                    )))
+                } else if (!overridden && followThroughRequested) {
+                    // A real follow-through tool action took place; a subsequent final answer may now close the run.
+                    declinedActionNeedsFollowThrough = false
+                    followThroughRequested = false
+                }
                 input += call
                 val modelOutput = annotate(output, step, description, result.screen)
                 emit(AgentEvent.Trace(
@@ -485,7 +517,16 @@ class AgentLoop(
                     if (pkg != null && pkg !in NO_TIP_PACKAGES && stepText != null) actions.getOrPut(pkg) { ArrayList() } += stepText
                 }
                 addTips(input, result.screen, tipped)
-                if (appTips != null && result.finishedSummary != null && result.finishedOk && !overridden) {
+                if (result.finishedSummary != null && !overridden && declinedActionNeedsFollowThrough && !followThroughRequested) {
+                    followThroughRequested = true
+                    input += InputItem.DeveloperText(
+                        "A confirmation was declined. Do not repeat or work around that action. Continue any safe remaining parts of the user's original task before finishing; if none remain possible, explain exactly what was left undone."
+                    )
+                    watch = executor.takeWatch()
+                    reportTimings()
+                    continue@agentLoop
+                }
+                if (appTips != null && result.finishedSummary != null && result.finishedOk && !overridden && declinedActions.isEmpty()) {
                     // The app with the most actions; the later one on a tie.
                     actions.entries.toList().asReversed().maxWithOrNull(compareBy { it.value.size })
                         ?.let { (pkg, list) -> emit(AgentEvent.DeviceTaskDone(pkg, list.toList(), result.finishedSummary)) }
@@ -499,7 +540,7 @@ class AgentLoop(
                     // The model's stay_in_app is not taken on its word: a game it finished or a form it filled is
                     // not something the user stays to watch, so after working in an app only live media or a call keeps it.
                     val stayHonoured = result.stayInApp && (!worked || executor.playingOrInCall())
-                    emit(AgentEvent.Finished(result.finishedSummary, stayHonoured))
+                    emit(AgentEvent.Finished(finalWithDeclinedNote(result.finishedSummary), stayHonoured))
                     return
                 }
             }
@@ -782,6 +823,15 @@ class AgentLoop(
         if (call.name == "update_plan") return PlanModule.current(args)?.let { "$verb: $it" } ?: verb
         return if (target != null) "$verb: ${target.removePrefix("/storage/emulated/0/")}" else verb
     }
+
+    private fun isUnapprovedAction(output: String): Boolean =
+        output.contains("CANCELLED by user", ignoreCase = true) ||
+            output.contains("user cancelled", ignoreCase = true) ||
+            output.contains("user canceled", ignoreCase = true) ||
+            output.contains("DECLINED by user", ignoreCase = true) ||
+            output.contains("user declined", ignoreCase = true) ||
+            output.contains("Tap declined", ignoreCase = true) ||
+            output.contains("not approved", ignoreCase = true)
 
     private companion object {
         const val ONE_ACTION = "NOT RUN: one phone action per turn (update_plan and data tools may go along with it). Call it again if it is still needed on the screen above."

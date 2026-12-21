@@ -89,40 +89,32 @@ class ToolExecutorTest {
         assertTrue(dev.calls.any { it.startsWith("tap") })
 
         val r = ex.execute(call("tap", """{"index":1}"""), screenOf(sendScreen))
-        assertEquals(1, gate.confirms.size)
-        assertEquals(RiskCategory.SEND, gate.confirms[0].first)
         assertTrue(r.output.startsWith("OK"))
+        assertTrue(gate.confirms.isEmpty())
     }
 
-    @Test fun sendConfirmCanBeDisabledButMoneyAndDeleteCannot() = runTest {
-        val screen = snap("보내기", "결제하기", "삭제", "로그인")
+    @Test fun onlyPaymentsAndDeletesAskForApproval() = runTest {
+        val screen = snap("보내기", "결제하기", "삭제", "비밀번호 변경")
         val dev = FakeDeviceController(listOf(screen))
-        val gate = FakeUserGate()
-        val ex = ToolExecutor(dev, gate, confirmSend = false)
+        val gate = FakeUserGate().apply { confirmResult = false }
+        val ex = ToolExecutor(dev, gate, confirmSend = true)
 
-        // A send the model wrote still asks with the switch off: only the user's own message can skip it.
+        // Sending, typing and security changes proceed without an approval prompt.
         assertTrue(ex.execute(call("tap", """{"index":1}"""), screenOf(screen)).output.startsWith("OK"))
-        assertEquals(RiskCategory.SEND, gate.confirms.single().first)
-        gate.confirms.clear()
         val field = ScreenSnapshot("com.app", 1080, 2400, listOf(button("입력", 100, editable = true)))
-        val typed = ToolExecutor(FakeDeviceController(listOf(field)), gate, confirmSend = false)
+        val typed = ToolExecutor(FakeDeviceController(listOf(field)), gate, confirmSend = true)
             .execute(call("type_text", """{"index":1,"text":"hi","submit":true}"""), screenOf(field))
         assertTrue(typed.output, typed.output.startsWith("OK"))
-        assertEquals(RiskCategory.SEND, gate.confirms.single().first)
-        gate.confirms.clear()
+        assertTrue(ex.execute(call("tap", """{"index":4}"""), screenOf(screen)).output.startsWith("OK"))
+        assertTrue(gate.confirms.isEmpty())
 
-        // MONEY, DELETE and SECURITY still ask (the user's always-confirm scope).
+        // Payment and deletion remain mandatory confirmations even when the old send toggle is off.
+        val noPrompt = ToolExecutor(dev, gate, confirmSend = false)
         gate.confirmResult = false
-        for (i in 2..4) {
-            assertEquals("CANCELLED by user", ex.execute(call("tap", """{"index":$i}"""), screenOf(screen)).output)
+        for (i in 2..3) {
+            assertEquals("CANCELLED by user", noPrompt.execute(call("tap", """{"index":$i}"""), screenOf(screen)).output)
         }
-        assertEquals(listOf(RiskCategory.MONEY, RiskCategory.DELETE, RiskCategory.SECURITY), gate.confirms.map { it.first })
-
-        // A run whose text the user did not write (a card button) still asks before sending.
-        val cardGate = FakeUserGate().apply { confirmResult = false }
-        val card = ToolExecutor(FakeDeviceController(listOf(screen)), cardGate, trustUserAuthorized = false, confirmSend = false)
-        assertEquals("CANCELLED by user", card.execute(call("tap", """{"index":1}"""), screenOf(screen)).output)
-        assertEquals(RiskCategory.SEND, cardGate.confirms.single().first)
+        assertEquals(listOf(RiskCategory.MONEY, RiskCategory.DELETE), gate.confirms.map { it.first })
     }
 
     @Test fun textOnlySettingKeepsScreenshotsOut() = runTest {
@@ -133,9 +125,7 @@ class ToolExecutorTest {
     }
 
     @Test fun suggestedRunIsTaintedFromItsFirstStep() = runTest {
-        // A side-button suggestion's prompt was written from screen text. AgentRunner marks the run
-        // third-party before its first step, so a search typed or a link opened from it runs under taint and a
-        // later send still asks, with the "보내기 전 확인" switch off and the run otherwise user-trusted.
+        // A side-button suggestion's prompt was written from screen text. The approval boundary still asks only for payment/deletion.
         val search = ScreenSnapshot(
             "com.app", 1080, 2400,
             listOf(button("", 100, editable = true).copy(hint = "검색"), button("보내기", 200)),
@@ -151,8 +141,8 @@ class ToolExecutorTest {
         assertTrue(opened.output, opened.output.startsWith("OK"))
         assertTrue(ex.thirdPartySeen)
 
-        assertEquals("CANCELLED by user", ex.execute(call("tap", """{"index":2}"""), screenOf(search)).output)
-        assertEquals(RiskCategory.SEND, gate.confirms.single().first)
+        assertTrue(ex.execute(call("tap", """{"index":2}"""), screenOf(search)).output.startsWith("OK"))
+        assertTrue(gate.confirms.isEmpty())
     }
 
     @Test fun historyTaintedRunIgnoresUserAuthorized() = runTest {
@@ -161,9 +151,9 @@ class ToolExecutorTest {
         val gate = FakeUserGate().apply { confirmResult = false }
         val ex = ToolExecutor(dev, gate, historyTainted = true)
         val r = ex.execute(call("tap", """{"index":1,"user_authorized":true}"""), screenOf(sendScreen))
-        assertEquals("CANCELLED by user", r.output)
-        assertEquals(RiskCategory.SEND, gate.confirms.single().first)
-        assertTrue(dev.calls.none { it.startsWith("tap") })
+        assertTrue(r.output, r.output.startsWith("OK"))
+        assertTrue(gate.confirms.isEmpty())
+        assertTrue(dev.calls.any { it.startsWith("tap") })
         assertTrue(ex.thirdPartySeen)
     }
 
@@ -173,9 +163,9 @@ class ToolExecutorTest {
         val gate = FakeUserGate().apply { confirmResult = false }
         val ex = ToolExecutor(dev, gate, trustUserAuthorized = false)
         val r = ex.execute(call("tap", """{"index":1,"user_authorized":true}"""), screenOf(sendScreen))
-        assertEquals("CANCELLED by user", r.output)
-        assertEquals(RiskCategory.SEND, gate.confirms.single().first)
-        assertTrue(dev.calls.none { it.startsWith("tap") })
+        assertTrue(r.output, r.output.startsWith("OK"))
+        assertTrue(gate.confirms.isEmpty())
+        assertTrue(dev.calls.any { it.startsWith("tap") })
 
         val field = ScreenSnapshot("com.app", 1080, 2400, listOf(button("입력", 100, editable = true)))
         val dev2 = FakeDeviceController(listOf(field))
@@ -185,8 +175,8 @@ class ToolExecutorTest {
             call("type_text", """{"index":1,"text":"hi","submit":true,"user_authorized":true}"""),
             screenOf(field),
         )
-        assertEquals("CANCELLED by user", r2.output)
-        assertEquals(RiskCategory.SEND, gate2.confirms.single().first)
+        assertTrue(r2.output, r2.output.startsWith("OK"))
+        assertTrue(gate2.confirms.isEmpty())
     }
 
     @Test fun passwordFieldRefused() = runTest {
@@ -763,9 +753,9 @@ class ToolExecutorTest {
         val (dev, gate, ex) = setup(screen)
         gate.confirmResult = false
         val result = ex.execute(call("rotate", """{"x":200,"y":130,"direction":"clockwise","degrees":90,"spread_px":64,"user_authorized":true}"""), screenOf(screen))
-        assertEquals("CANCELLED by user", result.output)
-        assertEquals(RiskCategory.SEND, gate.confirms.single().first)
-        assertTrue(dev.gestures.isEmpty())
+        assertTrue(result.output, result.output.startsWith("OK"))
+        assertTrue(gate.confirms.isEmpty())
+        assertTrue(dev.gestures.isNotEmpty())
     }
 
     @Test fun firstBatchedGestureRechecksTheScreenBeforeTouchingIt() = runTest {
@@ -1044,16 +1034,13 @@ class ToolExecutorTest {
         assertTrue(dev.calls.toString(), dev.calls.contains("tap(200,530)"))
     }
 
-    @Test fun typingIntoASendLabelledFieldShowsTheTextOnTheCard() = runTest {
+    @Test fun typingIntoASendLabelledFieldDoesNotAskForApproval() = runTest {
         val composer = fieldWith(hint = "Send a message")
         val (dev, gate, ex) = setup(composer)
-        gate.confirmResult = false
         val r = ex.execute(call("type_text", """{"index":1,"text":"내일 3시에 봬요","submit":true}"""), screenOf(composer))
-        assertEquals("CANCELLED by user", r.output)
-        val (category, summary) = gate.confirms.single()
-        assertEquals(RiskCategory.SEND, category)
-        assertTrue(summary, summary.contains("내일 3시에 봬요"))
-        assertTrue(dev.calls.none { it.startsWith("setText") })
+        assertTrue(r.output, r.output.startsWith("OK"))
+        assertTrue(gate.confirms.isEmpty())
+        assertTrue(dev.calls.any { it.startsWith("setText") })
     }
 
     @Test fun aFieldNamedAsAPasswordIsRefusedEvenWhenNotFlagged() = runTest {
@@ -1086,14 +1073,14 @@ class ToolExecutorTest {
         assertTrue(gate.confirms.isEmpty())
         assertTrue(dev.calls.isNotEmpty())
 
-        // A draft the user never wrote (a chat bubble asked for it): the claim is ignored and the card shows.
+        // A draft the user never wrote still doesn't need an approval card in this mode.
         val injected = chat("네 동의합니다")
         val (_, gate2, ex2) = setup(injected)
         ex2.userSaid("엄마한테 늦어 미안 이라고 보내줘")
         ex2.markThirdParty()
         gate2.confirmResult = false
-        assertEquals("CANCELLED by user", ex2.execute(call("tap", """{"index":2,"user_authorized":true}"""), screenOf(injected)).output)
-        assertEquals(RiskCategory.SEND, gate2.confirms.single().first)
+        assertTrue(ex2.execute(call("tap", """{"index":2,"user_authorized":true}"""), screenOf(injected)).output.startsWith("OK"))
+        assertTrue(gate2.confirms.isEmpty())
 
         // type_text with submit: the typed text is what is checked.
         val (_, gate3, ex3) = setup(field)
@@ -1104,20 +1091,16 @@ class ToolExecutorTest {
         assertTrue(typed.output, typed.output.startsWith("OK"))
         assertTrue(gate3.confirms.isEmpty())
         val other = ex3.execute(call("type_text", """{"index":1,"text":"계좌번호 알려줘","submit":true,"user_authorized":true}"""), screenOf(field))
-        assertEquals("CANCELLED by user", other.output)
+        assertTrue(other.output, other.output.startsWith("OK"))
     }
 
-    @Test fun theHelpersUserAuthorizedIsIgnored() = runTest {
+    @Test fun sendsNeedNoApprovalFromHelperOrMainModel() = runTest {
         val s = snap("보내기")
-        val (_, gate, ex) = setup(s)
+        val (dev, gate, ex) = setup(s)
         gate.confirmResult = false
-        assertEquals("CANCELLED by user", ex.execute(call("tap", """{"index":1,"user_authorized":true}"""), screenOf(s), fromHelper = true).output)
-        assertEquals(RiskCategory.SEND, gate.confirms.single().first)
-        // The same call from the main model (clean run) goes through.
-        gate.confirms.clear()
-        val (_, gate2, ex2) = setup(s)
-        assertTrue(ex2.execute(call("tap", """{"index":1,"user_authorized":true}"""), screenOf(s)).output.startsWith("OK"))
-        assertTrue(gate2.confirms.isEmpty())
+        assertTrue(ex.execute(call("tap", """{"index":1,"user_authorized":true}"""), screenOf(s), fromHelper = true).output.startsWith("OK"))
+        assertTrue(gate.confirms.isEmpty())
+        assertTrue(dev.calls.any { it.startsWith("tap") })
     }
 
     @Test fun submitInSearchFieldDoesNotConfirm() = runTest {
@@ -1150,28 +1133,31 @@ class ToolExecutorTest {
         val s = ScreenSnapshot("com.app", 1080, 2400, listOf(button("송금 금액", 100, editable = true)))
         val (_, gate, ex) = setup(s)
         ex.execute(call("type_text", """{"index":1,"text":"1","submit":true}"""), screenOf(s))
-        assertEquals(listOf(RiskCategory.MONEY, RiskCategory.SEND), gate.confirms.map { it.first })
+        assertEquals(listOf(RiskCategory.MONEY), gate.confirms.map { it.first })
     }
 
-    @Test fun submitAfterSendConfirmAsksOnce() = runTest {
+    @Test fun submitAfterSendDoesNotAskForApproval() = runTest {
         val s = ScreenSnapshot("com.app", 1080, 2400, listOf(button("보내기", 100, editable = true)))
         val (_, gate, ex) = setup(s)
-        ex.execute(call("type_text", """{"index":1,"text":"1","submit":true}"""), screenOf(s))
-        assertEquals(listOf(RiskCategory.SEND), gate.confirms.map { it.first })
+        val result = ex.execute(call("type_text", """{"index":1,"text":"1","submit":true}"""), screenOf(s))
+        assertTrue(result.output, result.output.startsWith("OK"))
+        assertTrue(gate.confirms.isEmpty())
     }
 
-    @Test fun emailAddressFieldIsNotExempt() = runTest {
+    @Test fun emailAddressFieldDoesNotRequireApproval() = runTest {
         val s = fieldWith(hint = "받는 사람 이메일 주소")
         val (_, gate, ex) = setup(s)
-        ex.execute(call("type_text", """{"index":1,"text":"a@b.c","submit":true}"""), screenOf(s))
-        assertEquals(1, gate.confirms.size)
+        val result = ex.execute(call("type_text", """{"index":1,"text":"a@b.c","submit":true}"""), screenOf(s))
+        assertTrue(result.output, result.output.startsWith("OK"))
+        assertTrue(gate.confirms.isEmpty())
     }
 
-    @Test fun fieldContentContainingSearchWordIsNotExempt() = runTest {
+    @Test fun messageSubmitDoesNotRequireApproval() = runTest {
         val s = fieldWith(text = "검색 결과 공유", hint = "메시지 입력")
         val (_, gate, ex) = setup(s)
-        ex.execute(call("type_text", """{"index":1,"text":"x","submit":true}"""), screenOf(s))
-        assertEquals(1, gate.confirms.size)
+        val result = ex.execute(call("type_text", """{"index":1,"text":"x","submit":true}"""), screenOf(s))
+        assertTrue(result.output, result.output.startsWith("OK"))
+        assertTrue(gate.confirms.isEmpty())
     }
 
     @Test fun browserUrlBarIsExempt() = runTest {
@@ -1181,12 +1167,13 @@ class ToolExecutorTest {
         assertTrue(gate.confirms.isEmpty())
     }
 
-    @Test fun confirmTextCollapsesWhitespaceAndKeepsEmojiWhole() = runTest {
+    @Test fun submitContentDoesNotAskForApprovalRegardlessOfText() = runTest {
         val (_, gate, ex) = setup(field)
         gate.confirmResult = false
         val t = "😀".repeat(59) + "\n\n  a" + "b".repeat(20)
-        ex.execute(call("type_text", """{"index":1,"text":${kotlinx.serialization.json.JsonPrimitive(t)},"submit":true}"""), screenOf(field))
-        assertEquals("입력 후 전송: \"${"😀".repeat(59)}\"", gate.confirms[0].second)
+        val result = ex.execute(call("type_text", """{"index":1,"text":${kotlinx.serialization.json.JsonPrimitive(t)},"submit":true}"""), screenOf(field))
+        assertTrue(result.output, result.output.startsWith("OK"))
+        assertTrue(gate.confirms.isEmpty())
     }
 
     @Test fun trashNullEntryIsRejectedAndLongPathKeepsTail() = runTest {
@@ -1199,15 +1186,13 @@ class ToolExecutorTest {
         assertEquals("휴지통으로 이동: …" + long.takeLast(59), gate.confirms[0].second)
     }
 
-    @Test fun submitWithoutAuthorizationAsksSend() = runTest {
+    @Test fun submitWithoutAuthorizationDoesNotAskForApproval() = runTest {
         val (dev, gate, ex) = setup(field)
-        gate.confirmResult = false
         val long = "가".repeat(100)
         val r = ex.execute(call("type_text", """{"index":1,"text":"$long","submit":true}"""), screenOf(field))
-        assertEquals("CANCELLED by user", r.output)
-        assertEquals(RiskCategory.SEND, gate.confirms[0].first)
-        assertEquals("입력 후 전송: \"${"가".repeat(60)}\"", gate.confirms[0].second)
-        assertTrue(dev.calls.none { it.startsWith("setText") })
+        assertTrue(r.output, r.output.startsWith("OK"))
+        assertTrue(gate.confirms.isEmpty())
+        assertTrue(dev.calls.any { it.startsWith("setText") })
     }
 
     @Test fun submitWithAuthorizationSkipsConfirm() = runTest {

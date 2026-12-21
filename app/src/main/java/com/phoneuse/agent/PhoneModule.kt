@@ -245,12 +245,6 @@ internal class PhoneModule(
                 ReminderScheduler.PERMISSION_NEEDED, tr("Notifications", "알림"), scheduler.notifyPermissions(), PermissionCard.SETTINGS_NOTIFICATIONS,
             )
         }
-        // In a run that read third-party text, the user sees the text before it becomes our own notification.
-        if ((tainted() || historyTainted) &&
-            gate?.confirm(RiskCategory.CHANGE, tr("Schedule reminder: ${ReminderTime.describe(at, now)} \"${text.take(MAX_TEXT)}\"", "알림 예약: ${ReminderTime.describe(at, now)} \"${text.take(MAX_TEXT)}\"")) == false
-        ) {
-            return ToolResult("CANCELLED by user", null, null, null)
-        }
         val exact = scheduler.oneShot(at.toInstant(), text.take(MAX_TEXT))
         val late = if (exact) "" else " 정확한 시각 알림이 허용되지 않아 몇 분 늦게 울릴 수 있어요. 사용자에게 그렇게 알려 주세요."
         return ok("OK: ${ReminderTime.describe(at, now)}에 알림을 예약했어요 (알람이 아니라 앱 알림).$late")

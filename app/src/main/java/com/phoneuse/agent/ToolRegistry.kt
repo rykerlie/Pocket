@@ -10,7 +10,7 @@ internal object ToolRegistry {
     fun modules(d: ToolDeps): List<ToolModule> {
         val phone = PhoneModule(
             d.phone, d.device, d.confirming, d.runTainted, d.historyTainted,
-            asks = d.gate, userAskedCall = d.userAskedCall, userAskedAlarm = d.userAskedAlarm, userAskedTimer = d.userAskedTimer,
+            asks = d.confirming, userAskedCall = d.userAskedCall, userAskedAlarm = d.userAskedAlarm, userAskedTimer = d.userAskedTimer,
         )
         return listOfNotNull(
             d.screen,
@@ -21,10 +21,10 @@ internal object ToolRegistry {
             RoutineModule(d.routines),
             // show_card measures a places card from this run's get_location fix.
             ReplyModule { phone.lastLocation },
-            MessagingModule(d.messaging, d.gate, d.userFixedSend, d.userAskedDelete),
+            MessagingModule(d.messaging, d.confirming, d.userFixedSend),
             PlanModule(),
             ControlsModule(d.phone?.controls),
-            PeopleModule(d.phone?.callLog, d.phone?.contactAdder, d.gate, d.userGaveContact),
+            PeopleModule(d.phone?.callLog, d.phone?.contactAdder, d.confirming, d.userGaveContact),
             // Our fork: keyless Tavily web search (works on any network/VPN; ChatCompletions has no hosted search).
             TavilySearchModule(),
             // Our fork: read document text directly — no screen, no app launch.

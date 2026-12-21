@@ -71,8 +71,6 @@ class ToolDeps internal constructor(
     val context: Context?,
     /** Whether the user's own words this run name both this recipient and exactly this text (see ToolExecutor.userFixedSend). */
     val userFixedSend: (to: String, body: String) -> Boolean = { _, _ -> false },
-    /** Whether the user's own words this run ask for a deletion (see ToolExecutor.userAskedDelete). */
-    val userAskedDelete: () -> Boolean = { false },
     /** Whether the user's own words this run ask to call this recipient (see ToolExecutor.userAskedCall). */
     val userAskedCall: (names: List<String>, number: String) -> Boolean = { _, _ -> false },
     /** Whether the user's own words this run ask for an alarm / a timer (see ToolExecutor.userAskedAlarm). */

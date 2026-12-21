@@ -3,7 +3,9 @@ package com.phoneuse.app
 import com.phoneuse.risk.RiskCategory
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -56,7 +58,7 @@ class ChatUserGateTest {
     fun confirmTrueOnAllow() = runTest {
         val gate = ChatUserGate()
         val allowed = async { gate.confirm(RiskCategory.MONEY, "결제 1만원") }
-        advanceUntilIdle()
+        runCurrent()
         val card = gate.card.value as ChatCard.Confirm
         assertEquals(RiskCategory.MONEY, card.category)
         assertEquals("결제 1만원", card.summary)
@@ -65,9 +67,23 @@ class ChatUserGateTest {
         assertNull(gate.card.value)
 
         val denied = async { gate.confirm(RiskCategory.DELETE, "삭제") }
-        advanceUntilIdle()
+        runCurrent()
         gate.answer(gate.card.value!!.id, "거부")
         assertFalse(denied.await())
+    }
+
+    @Test
+    fun unansweredConfirmationExpiresAsADenialAndClearsItsCard() = runTest {
+        val gate = ChatUserGate()
+        val timedGate = ConfirmationTimeoutGate(gate, timeoutMs = 1_000)
+        val result = async { timedGate.confirm(RiskCategory.DELETE, "remove old file") }
+        runCurrent()
+        val card = gate.card.value!!
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertFalse(result.await())
+        assertNull(gate.card.value)
+        assertFalse(gate.answer(card.id, "허용"))
     }
 
     @Test

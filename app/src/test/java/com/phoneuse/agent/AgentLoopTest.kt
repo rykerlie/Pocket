@@ -849,7 +849,7 @@ class AgentLoopTest {
     @Test fun theHelpersUserAuthorizedNeverSkipsASendCard() = runTest {
         val chat = ScreenSnapshot("com.app", 1080, 2400, listOf(button("보내기", 100)))
         val gate = FakeUserGate().apply { confirmResult = false }
-        val main = FakeModelClient(listOf(delegate("답장 보내"), finish()))
+        val main = FakeModelClient(listOf(delegate("답장 보내"), finish(), finish()))
         val helper = FakeModelClient(listOf(turn(call("tap", """{"index":1,"user_authorized":true}"""))))
         val r = rig(main, dev = FakeDeviceController(listOf(chat)), helper = helper, gate = gate)
         r.loop.run(emptyList(), "답장 보내", observeFirst = true).toList()
@@ -957,7 +957,7 @@ class AgentLoopTest {
     @Test fun theHelperCannotLeaveTheAppAndStillHitsTheRiskGate() = runTest {
         val pay = ScreenSnapshot("com.app", 1080, 2400, listOf(button("결제하기", 100)))
         val gate = FakeUserGate().apply { confirmResult = false }
-        val main = FakeModelClient(listOf(delegate("버튼 눌러"), finish()))
+        val main = FakeModelClient(listOf(delegate("버튼 눌러"), finish(), finish()))
         val helper = FakeModelClient(
             listOf(
                 turn(call("open_app", """{"name":"x"}""")),
@@ -1061,10 +1061,31 @@ class AgentLoopTest {
         assertTrue(events.last().toString(), events.last() is AgentEvent.Finished)
     }
 
+    @Test fun decliningOneActionDoesNotEndTheWholeTask() = runTest {
+        val page = ScreenSnapshot("com.app", 1080, 2400, listOf(button("Delete file", 100), button("Search", 200)))
+        val gate = FakeUserGate().apply { confirmResult = false }
+        val model = FakeModelClient(
+            listOf(
+                turn(call("tap", """{"index":1}""")),
+                turn(call("tap", """{"index":2}""")),
+                finish(),
+                finish(),
+            ),
+        )
+        val r = rig(model, dev = FakeDeviceController(listOf(page)), gate = gate)
+        val events = r.loop.run(emptyList(), "Review the list", observeFirst = true).toList()
+        assertEquals(1, gate.confirms.size)
+        assertEquals(1, r.dev.calls.count { it.startsWith("tap") }) // only the safe Search tap ran
+        assertTrue(events.any { it is AgentEvent.Acting && (it.description.contains("Continuing") || it.description.contains("계속")) })
+        val finished = events.last() as AgentEvent.Finished
+        assertTrue(finished.summary.contains("완료하지 못한 작업") || finished.summary.contains("Not completed"))
+        assertTrue(finished.summary.contains("Delete file"))
+    }
+
     @Test fun buyingStillAsksFirst() = runTest {
         val coupang = ScreenSnapshot("com.coupang.mobile", 1080, 2400, listOf(button("바로구매", 600)))
         val gate = FakeUserGate().apply { confirmResult = false }
-        val main = FakeModelClient(listOf(tap(), finish()))
+        val main = FakeModelClient(listOf(tap(), finish(), finish()))
         val r = rig(main, dev = FakeDeviceController(listOf(coupang)), gate = gate)
         r.loop.run(emptyList(), "로션 사줘", observeFirst = true).toList()
         assertEquals(1, gate.confirms.size)

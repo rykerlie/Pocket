@@ -37,7 +37,7 @@ internal class FileModule(private val files: FileTools?, private val gate: UserG
                     val paths = strings(args, "paths")
                     if (paths.isEmpty()) throw IllegalArgumentException("paths is empty")
                     if (!gate.confirm(RiskCategory.DELETE, trashSummary(paths))) {
-                        ToolResult("DECLINED by user", null, null, null)
+                        ToolResult("Delete not approved (denied or confirmation timed out); nothing was deleted.", null, null, null)
                     } else {
                         ok(tools.trash(paths))
                     }
