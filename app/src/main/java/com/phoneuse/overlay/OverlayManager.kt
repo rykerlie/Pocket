@@ -77,6 +77,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     private var blockerParams: WindowManager.LayoutParams? = null
     private var borderParams: WindowManager.LayoutParams? = null
     private var dockParams: WindowManager.LayoutParams? = null
+    private var restoreBubbleParams: WindowManager.LayoutParams? = null
     private var dockFitInsets = 0
 
     @Volatile
@@ -202,6 +203,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         }
         wm.addView(bubble, bubbleParams)
         restoreBubble = bubble
+        restoreBubbleParams = bubbleParams
         dockView.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
             if (r - l != oldR - oldL || b - t != oldB - oldT) positionHandoff()
         }
@@ -216,6 +218,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         displayManager.unregisterDisplayListener(displayListener)
         for (v in listOfNotNull(restoreBubble, dock, border, blocker)) runCatching { wm.removeView(v) }
         restoreBubble = null
+        restoreBubbleParams = null
         panelCollapsed = false
         dock = null
         border = null
@@ -337,7 +340,8 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
                 entered = true
                 applyState()
             }
-            // The dock and glow must be gone from the screen, not just marked hidden: wait for their next frame.
+            // Remove panel, restore bubble and glow pixels before capture; alpha alone is asynchronous, so wait for
+            // their committed frames. Also make the bubble non-touchable in applyState while captureDepth is set.
             awaitFramesCommitted(listOfNotNull(dock, restoreBubble, border))
             delay(APPLY_DELAY_MS)
             return block()
@@ -358,8 +362,8 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
      */
     private suspend fun awaitBlockerApplied(alsoDock: Boolean = false) {
         // A tap under the dock (a bottom bar's Delete, a camera shutter) also waits for the dock to stop taking
-        // touches; waiting for the blocker alone let the gesture land on the dock and vanish while reporting OK.
-        awaitFramesCommitted(listOfNotNull(blocker, dock.takeIf { alsoDock }))
+        // touches; the restore bubble must likewise stop intercepting agent gestures before they are dispatched.
+        awaitFramesCommitted(listOfNotNull(blocker, dock.takeIf { alsoDock }, restoreBubble))
         delay(APPLY_DELAY_MS)
     }
 
@@ -536,7 +540,13 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
             v.alpha = if (captureDepth > 0 || dockHidden) 0f else 1f
             update(v, p)
         }
-        restoreBubble?.alpha = if (panelCollapsed && captureDepth == 0 && !listening) 1f else 0f
+        val bubbleVisible = panelCollapsed && captureDepth == 0 && !listening
+        restoreBubble?.let { v ->
+            val p = restoreBubbleParams ?: return@let
+            p.flags = withFlag(p.flags, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, !bubbleVisible || passDepth > 0)
+            v.alpha = if (bubbleVisible) 1f else 0f
+            update(v, p)
+        }
     }
 
     private fun update(v: View, p: WindowManager.LayoutParams) {
