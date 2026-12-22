@@ -94,9 +94,11 @@ jobs:
         shell: bash
         run: |
           APK='app/build/outputs/apk/debug/app-debug.apk'
-          RELEASE_APK='OpenPhoneUse-v0.0.33.apk'
+          RELEASE_APK='OpenPhoneUse-panel-test-v0.0.33.apk'
           cp "$APK" "$RELEASE_APK"
-          if ! gh release view v0.0.33 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view v0.0.33 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload v0.0.33 "$RELEASE_APK" --repo "$GITHUB_REPOSITORY"
+          else
             gh release create v0.0.33 "$RELEASE_APK" \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
