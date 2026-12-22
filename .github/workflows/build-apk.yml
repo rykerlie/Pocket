@@ -96,11 +96,13 @@ jobs:
           APK='app/build/outputs/apk/debug/app-debug.apk'
           RELEASE_APK='OpenPhoneUse-v0.0.33.apk'
           cp "$APK" "$RELEASE_APK"
-          gh release create v0.0.33 "$RELEASE_APK" \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
-            --title 'OpenPhoneUse 0.0.33' \
-            --notes 'Version 0.0.33. Payments and deletions always require approval; additional risk categories are controlled by the in-app setting.'
+          if ! gh release view v0.0.33 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create v0.0.33 "$RELEASE_APK" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title 'OpenPhoneUse 0.0.33' \
+              --notes 'Version 0.0.33. Payments and deletions always require approval; additional risk categories are controlled by the in-app setting.'
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
