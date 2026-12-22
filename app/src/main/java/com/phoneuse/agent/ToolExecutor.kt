@@ -1280,6 +1280,13 @@ class ToolExecutor(
 
     private suspend fun screenResult(head: String, screen: CompressedScreen): ToolResult {
         val prefix = if (head.isEmpty()) "# Screen\n" else "$head\n\n# Screen\n"
+        if (screen.ownAppInFront) {
+            // The reader intentionally omits our package from the UI tree. OCRing a screenshot here would leak our
+            // own diagnostics/settings UI into the agent's target-screen context (and often looks like a blank app).
+            val notice = "# Screen unavailable\nOpenPhoneUse itself is in the foreground. No app UI text or screenshot was sent. " +
+                "Return to the user's target app (for example, press Back), then call get_screen again. Do not act on or infer from OpenPhoneUse UI."
+            return ToolResult(prefix + screen.text + "\n\n" + notice, screen, null, null)
+        }
         return try {
             // Text-only still performs local OCR on-device. The bitmap is discarded here and is never attached
             // to the model request; only recognized strings are returned alongside the accessibility tree.

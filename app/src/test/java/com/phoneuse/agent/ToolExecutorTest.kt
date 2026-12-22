@@ -63,6 +63,24 @@ class ToolExecutorTest {
         assertNotNull(r.screenshot)
     }
 
+    @Test fun textOnlyScreenReadOmitsOurOwnForegroundUiAndImage() = runTest {
+        val phoneUseFront = ScreenSnapshot(
+            packageName = null,
+            displayWidth = 1080,
+            displayHeight = 2400,
+            roots = emptyList(),
+            ownAppInFront = true,
+        )
+        val (dev, _, ex) = setup(phoneUseFront)
+
+        val result = ex.observe()
+
+        assertTrue(result.output.contains("OpenPhoneUse itself is in the foreground"))
+        assertTrue(result.output.contains("No app UI text or screenshot was sent"))
+        assertNull(result.screenshot)
+        assertFalse(dev.calls.contains("screenshot()"))
+    }
+
     @Test fun tapUnknownIndexErrorsWithoutTapping() = runTest {
         val (dev, _, ex) = setup()
         val r = ex.execute(call("tap", """{"index":9}"""), screenOf(base))

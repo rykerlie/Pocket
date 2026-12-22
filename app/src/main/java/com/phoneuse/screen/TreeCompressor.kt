@@ -19,6 +19,8 @@ class CompressedScreen(
     val listContinues: Boolean = false,
     /** This observation was redacted after capture failed. Screen actions need a fresh visible observation. */
     val captureBlocked: Boolean = false,
+    /** The app's own activity is foreground; its OCR must never be mistaken for the user's target app. */
+    val ownAppInFront: Boolean = false,
 ) {
     /** Where to touch element [index]: the centre of its bounds clipped to the display. */
     fun tapPoint(index: Int): Pair<Int, Int> {
@@ -64,6 +66,7 @@ object TreeCompressor {
         return CompressedScreen(
             sb.toString(), elements, labels, s.packageName, fullLabels, s.displayWidth, s.displayHeight, s.density,
             continues,
+            ownAppInFront = s.ownAppInFront,
         )
     }
 
