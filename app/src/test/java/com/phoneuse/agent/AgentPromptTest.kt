@@ -116,7 +116,7 @@ class AgentPromptTest {
         // Speed hints.
         assertTrue("Do not call get_screen right after an action" in i)
         assertTrue("OCR lines include display-pixel bounds" in i)
-        assertTrue("Return to the target app and read again" in i)
+        assertTrue("return to the target app and read again" in i)
         // Safety rules are still there.
         assertTrue("unless the screen is still loading; then call wait" in i)
         for (rule in listOf(
