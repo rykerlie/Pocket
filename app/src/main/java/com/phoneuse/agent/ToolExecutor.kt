@@ -28,6 +28,7 @@ import android.graphics.BitmapFactory
 import kotlin.coroutines.resume
 import kotlin.math.hypot
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 data class ToolResult(
     val output: String,
@@ -1043,7 +1044,22 @@ class ToolExecutor(
     private suspend fun recognizeText(image: ByteArray, screen: CompressedScreen): List<OcrItem> {
         val bitmap = runCatching { BitmapFactory.decodeByteArray(image, 0, image.size) }.getOrNull() ?: return emptyList()
         return try {
-            ScreenOcr.recognize(bitmap).map { OcrItem(it.text, it.bounds) }
+            val sx = screen.displayWidth.toFloat() / bitmap.width.coerceAtLeast(1)
+            val sy = screen.displayHeight.toFloat() / bitmap.height.coerceAtLeast(1)
+            ScreenOcr.recognize(bitmap).map { line ->
+                val b = line.bounds
+                OcrItem(
+                    line.text,
+                    Bounds(
+                        (b.left * sx).roundToInt().coerceIn(0, screen.displayWidth),
+                        (b.top * sy).roundToInt().coerceIn(0, screen.displayHeight),
+                        (b.right * sx).roundToInt().coerceIn(0, screen.displayWidth),
+                        (b.bottom * sy).roundToInt().coerceIn(0, screen.displayHeight),
+                    ),
+                )
+            }.filter { it.text.isNotBlank() && !it.bounds.isEmpty }
+                .distinctBy { it.text.trim().lowercase() to it.bounds }
+                .sortedWith(compareBy<OcrItem> { it.bounds.top }.thenBy { it.bounds.left })
         } finally {
             bitmap.recycle()
         }
@@ -1291,10 +1307,12 @@ class ToolExecutor(
             // Text-only still performs local OCR on-device. The bitmap is discarded here and is never attached
             // to the model request; only recognized strings are returned alongside the accessibility tree.
             val (visible, image) = checkedScreen(screen, if (screenshots) Capture.MARKED else Capture.PLAIN)
-            val localText = if (!screenshots && image != null) {
-                recognizeText(image, visible).map { it.text.trim() }.filter { it.isNotEmpty() }.distinct()
-            } else emptyList()
-            val ocrSection = if (localText.isEmpty()) "" else "\n\n# Locally recognized screen text (image not sent)\n" + localText.joinToString("\n")
+            val localText = if (!screenshots && image != null) recognizeText(image, visible) else emptyList()
+            val ocrSection = if (localText.isEmpty()) "" else "\n\n# Locally recognized screen text (image not sent; OCR is not a tappable element)\n" +
+                localText.joinToString("\n") { line ->
+                    val b = line.bounds
+                    "- \"${line.text.replace("\n", " ").trim()}\" center=(${b.centerX},${b.centerY})px bounds=[${b.left},${b.top},${b.right},${b.bottom}]px"
+                }
             ToolResult(prefix + visible.text + ocrSection, visible, if (screenshots) image else null, null)
         } catch (e: WithheldScreen) {
             withheldResult(prefix, e.screen)
