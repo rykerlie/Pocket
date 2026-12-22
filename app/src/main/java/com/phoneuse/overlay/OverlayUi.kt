@@ -171,6 +171,7 @@ fun DockContent(
     focusClears: Int,
     onStop: () -> Unit,
     onToggleSeeThrough: () -> Unit,
+    onCollapse: () -> Unit,
     onSubmit: (DockCard?) -> Boolean,
     onCardResult: (id: Long, result: String) -> Unit,
     onInputFocus: (Boolean) -> Unit,
@@ -186,6 +187,7 @@ fun DockContent(
             onMove = onMoveHandoff,
             onDone = { onCardResult(card.id, OverlayUserGate.HAND_OFF_DONE) },
             onStop = onStop,
+            onCollapse = onCollapse,
         )
         return
     }
@@ -271,7 +273,7 @@ fun DockContent(
                 )
             }
             if (card == null) {
-                StatusHeader(state.phase, state.seeThrough, onToggleSeeThrough, onStop)
+                StatusHeader(state.phase, state.seeThrough, onToggleSeeThrough, onCollapse, onStop)
                 LiveUpdateBox(state.liveText, state.liveTruncated)
                 RunTraceBox(state.traceLines)
                 LogLines(state)
@@ -300,7 +302,26 @@ fun DockContent(
 }
 
 @Composable
-private fun StatusHeader(phase: AgentPhase, seeThrough: Boolean, onToggleSeeThrough: () -> Unit, onStop: () -> Unit) {
+fun RestoreBubble(onRestore: () -> Unit) {
+    val c = pu
+    Box(
+        Modifier
+            .padding(end = 14.dp, bottom = 22.dp)
+            .size(48.dp)
+            .shadow(8.dp, CircleShape)
+            .clip(CircleShape)
+            .background(c.surface.copy(alpha = 0.72f))
+            .border(1.dp, c.line.copy(alpha = 0.8f), CircleShape)
+            .clickable(role = Role.Button, onClickLabel = tr("Restore panel", "패널 복원"), onClick = onRestore)
+            .semantics { contentDescription = tr("Restore PhoneUse panel", "PhoneUse 패널 복원") },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("P", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = c.accentText)
+    }
+}
+
+@Composable
+private fun StatusHeader(phase: AgentPhase, seeThrough: Boolean, onToggleSeeThrough: () -> Unit, onCollapse: () -> Unit, onStop: () -> Unit) {
     val c = pu
     val live = phase == AgentPhase.THINKING || phase == AgentPhase.ACTING
     Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -324,6 +345,14 @@ private fun StatusHeader(phase: AgentPhase, seeThrough: Boolean, onToggleSeeThro
                 .padding(horizontal = 8.dp, vertical = 6.dp)
                 .clickable(role = Role.Button, onClickLabel = if (seeThrough) tr("Make panel opaque", "패널 불투명하게") else tr("Make panel transparent", "패널 반투명하게"), onClick = onToggleSeeThrough),
             fontSize = 19.sp,
+            color = c.textSub,
+        )
+        Text(
+            "⌄",
+            Modifier
+                .padding(horizontal = 6.dp, vertical = 6.dp)
+                .clickable(role = Role.Button, onClickLabel = tr("Hide panel", "패널 숨기기"), onClick = onCollapse),
+            fontSize = 20.sp,
             color = c.textSub,
         )
         Row(

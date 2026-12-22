@@ -59,6 +59,7 @@ internal fun HandoffBar(
     onMove: () -> Unit,
     onDone: () -> Unit,
     onStop: () -> Unit,
+    onCollapse: () -> Unit,
 ) {
     val c = pu
     val shape = RoundedCornerShape(12.dp)
@@ -127,6 +128,7 @@ internal fun HandoffBar(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            PuButton(tr("Hide", "숨기기"), onCollapse, kind = ButtonKind.OUTLINE, fontSize = 14)
             PuButton(
                 tr("Move", "이동"),
                 onClick = {
