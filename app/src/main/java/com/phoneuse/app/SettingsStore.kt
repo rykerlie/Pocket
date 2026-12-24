@@ -202,6 +202,7 @@ class SettingsStore internal constructor(
     /** Settings "답 소리 내어 읽기": replies are read aloud when a run ends; off by default. */
     val readAloud: Flow<Boolean> = store.data.map { it[READ_ALOUD] ?: false }
     val screenContent: Flow<ScreenContent> = store.data.map { prefs -> enumOf(prefs[SCREEN_CONTENT], ScreenContent.ALL) }
+    val shizukuAccessibilityRecovery: Flow<Boolean> = store.data.map { it[SHIZUKU_ACCESSIBILITY_RECOVERY] ?: false }
 
     val notificationsAsked: Flow<Boolean> = store.data.map { it[NOTIF_ASKED] ?: false }
 
@@ -359,6 +360,10 @@ class SettingsStore internal constructor(
 
     suspend fun setScreenControl(v: Boolean) {
         store.edit { it[SCREEN_CONTROL] = v }
+    }
+
+    suspend fun setShizukuAccessibilityRecovery(v: Boolean) {
+        store.edit { it[SHIZUKU_ACCESSIBILITY_RECOVERY] = v }
     }
 
     suspend fun setMemoryEnabled(v: Boolean) {
@@ -526,6 +531,7 @@ class SettingsStore internal constructor(
         private val DICTATION_WAIT_SECONDS = intPreferencesKey("dictation_wait_seconds")
         private val READ_ALOUD = booleanPreferencesKey("read_aloud")
         private val SCREEN_CONTENT = stringPreferencesKey("screen_content")
+        private val SHIZUKU_ACCESSIBILITY_RECOVERY = booleanPreferencesKey("shizuku_accessibility_recovery")
 
         private inline fun <reified E : Enum<E>> enumOf(name: String?, default: E): E =
             name?.let { n -> enumValues<E>().firstOrNull { it.name == n } } ?: default

@@ -67,6 +67,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        aidl = true
     }
 }
 
@@ -98,6 +99,8 @@ dependencies {
     implementation(libs.anthropic.java)
     implementation(libs.mlkit.text.recognition)
     implementation(libs.mlkit.text.recognition.chinese)
+    implementation(libs.shizuku.api)
+    implementation(libs.shizuku.provider)
     implementation(libs.kotlin.reflect)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)

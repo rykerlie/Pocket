@@ -67,6 +67,7 @@ object Permissions {
 
     private fun accessibilityOn(context: Context): Boolean {
         if (PhoneUseAccessibilityService.connected.value) return true
+        if (Settings.Secure.getInt(context.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0) != 1) return false
         val enabled = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
         val me = ComponentName(context, PhoneUseAccessibilityService::class.java)
         return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }

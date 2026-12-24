@@ -1,0 +1,75 @@
+package com.phoneuse.shizuku
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.os.IBinder
+import rikka.shizuku.Shizuku
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeout
+
+object ShizukuAccessibilityRecovery {
+    const val PERMISSION_REQUEST = 8417
+    const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
+
+    fun isRunning(): Boolean = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+
+    fun hasPermission(): Boolean = isRunning() && runCatching {
+        Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+    }.getOrDefault(false)
+
+    fun requestPermission() {
+        check(isRunning()) { "Start Shizuku, then try again." }
+        Shizuku.requestPermission(PERMISSION_REQUEST)
+    }
+
+    suspend fun restore(context: Context, serviceComponent: ComponentName): String {
+        check(hasPermission()) { "Shizuku permission is not granted." }
+        return withTimeout(12_000L) {
+            suspendCancellableCoroutine { continuation ->
+                val args = Shizuku.UserServiceArgs(
+                    ComponentName(context, AccessibilityRepairUserService::class.java),
+                ).daemon(false).processNameSuffix("accessibility_repair").tag("phoneuse_accessibility_repair").version(1)
+                val finished = AtomicBoolean(false)
+                lateinit var connection: ServiceConnection
+
+                fun finish(message: String) {
+                    if (!finished.compareAndSet(false, true)) return
+                    runCatching { Shizuku.unbindUserService(args, connection, true) }
+                    if (continuation.isActive) continuation.resume(message)
+                }
+
+                connection = object : ServiceConnection {
+                    override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+                        val remote = IAccessibilityRepairService.Stub.asInterface(binder)
+                        Thread {
+                            val result = runCatching {
+                                remote?.repair(serviceComponent.flattenToString())
+                                    ?: "ERROR: Shizuku repair service did not connect."
+                            }.getOrElse { "ERROR: ${it.message ?: "Shizuku repair failed."}" }
+                            finish(result)
+                        }.start()
+                    }
+
+                    override fun onServiceDisconnected(name: ComponentName?) {
+                        finish("ERROR: Shizuku disconnected before the repair completed.")
+                    }
+                }
+
+                continuation.invokeOnCancellation {
+                    if (finished.compareAndSet(false, true)) {
+                        runCatching { Shizuku.unbindUserService(args, connection, true) }
+                    }
+                }
+                try {
+                    Shizuku.bindUserService(args, connection)
+                } catch (e: Exception) {
+                    finish("ERROR: ${e.message ?: "Could not start the Shizuku repair service."}")
+                }
+            }
+        }
+    }
+}
