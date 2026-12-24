@@ -224,72 +224,37 @@ fun SettingsScreen(
         accessibilityOn = Permissions.status(context, PermissionKey.ACCESSIBILITY).granted
     }
 
-    suspend fun performShizukuRepair() {
-        if (!shizukuRecovery || shizukuRepairing) return
-        shizukuRepairing = true
-        shizukuMessage = tr("Asking Android to restore OpenPhoneUse…", "Android에 OpenPhoneUse 복원을 요청하는 중…")
-        try {
-            val result = ShizukuAccessibilityRecovery.restore(
-                context,
-                ComponentName(context, PhoneUseAccessibilityService::class.java),
-            )
-            if (result.startsWith("RESTORED:")) {
-                for (attempt in 0 until 8) {
-                    delay(300)
-                    accessibilityOn = Permissions.status(context, PermissionKey.ACCESSIBILITY).granted
-                    if (accessibilityOn) break
-                }
-                shizukuMessage = if (accessibilityOn) {
-                    tr("Accessibility is back on. Other enabled services were preserved.", "접근성 서비스가 다시 켜졌어요. 다른 서비스는 그대로 유지했어요.")
-                } else {
-                    tr("Android accepted the restore request, but the service has not connected yet. Check Accessibility settings.", "Android가 복원 요청을 받았지만 서비스가 아직 연결되지 않았어요. 접근성 설정을 확인해 주세요.")
-                }
-            } else {
-                shizukuMessage = result.removePrefix("ERROR: ")
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            shizukuMessage = e.message ?: tr("Shizuku restore failed.", "Shizuku 복원에 실패했어요.")
-        } finally {
-            shizukuRepairing = false
-            permissions = Permissions.check(context)
+    suspend fun startAutomaticShizukuRecovery() {
+        if (!shizukuRecovery) return
+        if (!ShizukuAccessibilityRecovery.isRunning()) {
+            shizukuMessage = tr("Start Shizuku to enable automatic recovery.", "Start Shizuku to enable automatic recovery.")
+            return
         }
+        if (!ShizukuAccessibilityRecovery.hasPermission()) {
+            ShizukuAccessibilityRecovery.requestPermission()
+            return
+        }
+        shizukuMessage = ShizukuAccessibilityRecovery.startMonitoring(
+            context, ComponentName(context, PhoneUseAccessibilityService::class.java),
+        ).let { if (it == "MONITORING") tr("Automatic recovery is active while Shizuku is running.", "Automatic recovery is active while Shizuku is running.") else it.removePrefix("ERROR: ") }
+    }
+
+    LaunchedEffect(resumeTick, shizukuRecovery) {
+        if (shizukuRecovery) startAutomaticShizukuRecovery()
     }
 
     DisposableEffect(context, scope, shizukuRecovery) {
         val listener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
             if (requestCode == ShizukuAccessibilityRecovery.PERMISSION_REQUEST) {
                 if (grantResult == PackageManager.PERMISSION_GRANTED && shizukuRecovery) {
-                    scope.launch { performShizukuRepair() }
+                    scope.launch { startAutomaticShizukuRecovery() }
                 } else {
-                    shizukuMessage = tr("Shizuku permission was not granted. Nothing changed.", "Shizuku 권한이 허용되지 않았어요. 변경한 내용은 없어요.")
+                    shizukuMessage = tr("Shizuku permission was not granted. Nothing changed.", "Shizuku permission was not granted. Nothing changed.")
                 }
             }
         }
         Shizuku.addRequestPermissionResultListener(listener)
         onDispose { Shizuku.removeRequestPermissionResultListener(listener) }
-    }
-
-    fun requestShizukuRestore() {
-        if (!shizukuRecovery || shizukuRepairing) return
-        if (accessibilityOn) {
-            shizukuMessage = tr("Accessibility is already on.", "접근성 서비스가 이미 켜져 있어요.")
-            return
-        }
-        if (!ShizukuAccessibilityRecovery.isRunning()) {
-            shizukuMessage = tr("Start Shizuku, then return and tap Restore again.", "Shizuku를 시작한 뒤 돌아와서 ‘복원’을 다시 눌러 주세요.")
-            runCatching {
-                context.packageManager.getLaunchIntentForPackage(ShizukuAccessibilityRecovery.SHIZUKU_PACKAGE)?.let { context.startActivity(it) }
-            }
-            return
-        }
-        if (!ShizukuAccessibilityRecovery.hasPermission()) {
-            runCatching { ShizukuAccessibilityRecovery.requestPermission() }
-                .onFailure { shizukuMessage = it.message ?: tr("Could not request Shizuku permission.", "Shizuku 권한을 요청할 수 없어요.") }
-            return
-        }
-        scope.launch { performShizukuRepair() }
     }
 
     if (permissionsOpen) {
@@ -389,7 +354,7 @@ fun SettingsScreen(
                 )
                 SwitchRow(
                     tr("Shizuku Accessibility recovery", "Shizuku 접근성 복구"),
-                    tr("Optional. Arm this only while OpenPhoneUse Accessibility is on. It never changes settings automatically; you must tap Restore. Turn this off before intentionally disabling Accessibility.", "선택 사항이에요. OpenPhoneUse 접근성이 켜져 있을 때만 사용 설정하세요. 설정을 자동으로 바꾸지 않고, ‘복원’을 직접 눌러야 해요. 접근성을 직접 끄기 전에는 이 기능을 꺼 주세요."),
+                    tr("Optional automatic recovery. While enabled and Shizuku is running with permission, OpenPhoneUse is automatically added back if Android disables it. Turn this off before intentionally disabling Accessibility.", "Optional automatic recovery. While enabled and Shizuku is running with permission, OpenPhoneUse is automatically added back if Android disables it. Turn this off before intentionally disabling Accessibility."),
                     shizukuRecovery,
                 ) { enabled ->
                     if (enabled && !accessibilityOn) {
@@ -397,21 +362,17 @@ fun SettingsScreen(
                         Permissions.open(context, PermissionKey.ACCESSIBILITY)
                     } else {
                         shizukuMessage = ""
-                        scope.launch { settings.setShizukuAccessibilityRecovery(enabled) }
+                        scope.launch {
+                            if (!enabled) ShizukuAccessibilityRecovery.stopMonitoring(context)
+                            settings.setShizukuAccessibilityRecovery(enabled)
+                        }
                     }
                 }
                 if (shizukuRecovery && accessibilityOn) {
                     Text(
-                        tr("Recovery is armed. If Accessibility later turns off, this page will offer a manual Restore action.", "복구가 준비됐어요. 나중에 접근성이 꺼지면 이 화면에 직접 누르는 ‘복원’ 동작이 나타나요."),
+                        tr("Automatic recovery is active while Shizuku is running and authorized.", "Automatic recovery is active while Shizuku is running and authorized."),
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp),
                         fontSize = 12.sp, lineHeight = 17.sp, color = c.textSub,
-                    )
-                }
-                if (shizukuRecovery && !accessibilityOn) {
-                    SubRow(
-                        if (shizukuRepairing) tr("Restoring Accessibility…", "접근성 복원 중…") else tr("Restore Accessibility with Shizuku", "Shizuku로 접근성 복원"),
-                        tr("Adds only OpenPhoneUse to the current enabled-services list; other services are preserved.", "현재 켜진 서비스 목록에 OpenPhoneUse만 추가하고, 다른 서비스는 유지해요."),
-                        onClick = { requestShizukuRestore() },
                     )
                 }
                 if (shizukuMessage.isNotBlank()) {
