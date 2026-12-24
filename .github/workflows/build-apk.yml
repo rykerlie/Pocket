@@ -94,7 +94,7 @@ jobs:
         shell: bash
         run: |
           APK='app/build/outputs/apk/debug/app-debug.apk'
-          RELEASE_APK='OpenPhoneUse-text-mode-screen-read-stability-v0.0.33.apk'
+          RELEASE_APK='OpenPhoneUse-shizuku-auto-accessibility-recovery-v0.0.33.apk'
           cp "$APK" "$RELEASE_APK"
           if gh release view v0.0.33 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload v0.0.33 "$RELEASE_APK" --repo "$GITHUB_REPOSITORY"
@@ -109,7 +109,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OpenPhoneUse-text-mode-screen-read-stability-v0.0.33
+          name: OpenPhoneUse-shizuku-auto-accessibility-recovery-v0.0.33
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
