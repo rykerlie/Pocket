@@ -94,7 +94,8 @@ internal object TextOnlyElementAssembler {
         val h = (minOf(a.bottom, b.bottom) - maxOf(a.top, b.top)).coerceAtLeast(0)
         val area = w.toLong() * h
         val union = (a.right - a.left).toLong() * (a.bottom - a.top) + (b.right - b.left).toLong() * (b.bottom - b.top) - area
-        return if (union <= 0) 0.0 else area.toDouble() / union
+        val smaller = minOf((a.right - a.left).toLong() * (a.bottom - a.top), (b.right - b.left).toLong() * (b.bottom - b.top))
+        return if (smaller <= 0) 0.0 else area.toDouble() / smaller
     }
 
     private fun similar(a: String, b: String): Boolean {

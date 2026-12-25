@@ -56,6 +56,15 @@ internal object ScreenToolSpecs {
                 description = "Long-press the element at the required index from the latest numbered screen read. OCR elements are tappable by index. Never provide coordinates.",
                 parameters = schema(required = listOf("index"), props = mapOf("index" to index) + RiskJudge.PROPS),
             )
+            "type_text" -> spec.copy(
+                description = "Type text into the editable accessibility element at the required index from the latest screen read. Never provide coordinates.",
+                parameters = schema(required = listOf("index", "text"), props = mapOf(
+                    "index" to index,
+                    "text" to prop("string", "Text to enter."),
+                    "submit" to prop("boolean", "Press Enter/Search after typing."),
+                    "user_authorized" to prop("boolean", "True if the user explicitly asked to send this text."),
+                ) + RiskJudge.PROPS),
+            )
             "scroll" -> spec.copy(
                 description = "Scroll the required indexed scrollable element in the given direction. Never provide coordinates.",
                 parameters = schema(required = listOf("index", "direction"), props = mapOf("index" to index, "direction" to direction)),

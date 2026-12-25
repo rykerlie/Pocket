@@ -1750,6 +1750,9 @@ class ToolExecutorTest {
         val unchanged = ex.execute(call("tap", """{"index":0}"""), seen.screen)
         assertTrue(unchanged.output, unchanged.output.contains("had no effect"))
         assertNull(unchanged.screenshot)
+        ex.execute(call("tap", """{"index":0}"""), seen.screen)
+        val forcedChoice = ex.execute(call("tap", """{"index":0}"""), seen.screen)
+        assertTrue(forcedChoice.output, forcedChoice.output.contains("already had no effect twice"))
     }
 
 }
