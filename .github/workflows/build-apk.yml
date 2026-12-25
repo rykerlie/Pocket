@@ -84,8 +84,8 @@ jobs:
           DIAGNOSTIC="$(printf '%s' "$VERIFY_OUTPUT" | tr '\n' ' ' | cut -c1-500)"
           echo "::notice title=APK checks::package=$PACKAGE; versionCode=$VERSION_CODE; versionName=$VERSION; signer SHA-256=$CERT; $DIAGNOSTIC"
           test "$PACKAGE" = 'com.phoneuse'
-          test "$VERSION_CODE" = '33'
-          test "$VERSION" = '0.0.33'
+          test "$VERSION_CODE" = '34'
+          test "$VERSION" = '0.0.34'
           test "$CERT" = '51976ef1e91f699cf39639ace8bbe9e9757fdc4e04139c5ebe28bc469f54f70d'
 
       - name: Publish direct APK download
@@ -94,22 +94,22 @@ jobs:
         shell: bash
         run: |
           APK='app/build/outputs/apk/debug/app-debug.apk'
-          RELEASE_APK='OpenPhoneUse-shizuku-auto-accessibility-recovery-v0.0.33.apk'
+          RELEASE_APK='OpenPhoneUse-text-only-indexed-screen-control-v0.0.34.apk'
           cp "$APK" "$RELEASE_APK"
-          if gh release view v0.0.33 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload v0.0.33 "$RELEASE_APK" --repo "$GITHUB_REPOSITORY"
+          if gh release view v0.0.34 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload v0.0.34 "$RELEASE_APK" --repo "$GITHUB_REPOSITORY"
           else
-            gh release create v0.0.33 "$RELEASE_APK" \
+            gh release create v0.0.34 "$RELEASE_APK" \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title 'OpenPhoneUse 0.0.33' \
-              --notes 'Version 0.0.33. Payments and deletions always require approval; additional risk categories are controlled by the in-app setting.'
+              --title 'OpenPhoneUse 0.0.34' \
+              --notes 'Version 0.0.34 adds indexed Text-Only screen control with local OCR, index-only actions, post-action verification, and screenshot-free model input. Payments and deletions always require approval; additional risk categories are controlled by the in-app setting.'
           fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OpenPhoneUse-shizuku-auto-accessibility-recovery-v0.0.33
+          name: OpenPhoneUse-text-only-indexed-screen-control-v0.0.34
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
