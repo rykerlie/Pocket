@@ -141,8 +141,10 @@ class AgentLoop(
     private val inputBudgetChars: Int = INPUT_BUDGET_CHARS,
     /** Jitter for retry waits (tests pass a seeded one). */
     private val random: kotlin.random.Random = kotlin.random.Random.Default,
+    /** Text-only screen-control policy: index-only tools and a concise recent-action ledger. */
+    private val textOnly: Boolean = false,
 ) {
-    private val helper = helperModel?.let { Helper(it, executor) }
+    private val helper = if (textOnly) null else helperModel?.let { Helper(it, executor) }
 
     /**
      * The tools offered to the main model: delegate whenever there is a helper. It stays listed after the helper
@@ -230,6 +232,7 @@ class AgentLoop(
         // Apps whose tips were already looked up, and the device actions taken in each app (for a new tip).
         val tipped = HashSet<String>()
         val actions = LinkedHashMap<String, MutableList<String>>()
+        val recentTextOnlyActions = ArrayDeque<String>()
         if (observeFirst) {
             emit(AgentEvent.DeviceUse)
             deviceUsed = true
@@ -237,7 +240,8 @@ class AgentLoop(
             current = observed.screen ?: throw Fail(tr("Error: couldn't read the screen", "오류: 화면을 읽지 못했어요"))
             journal.revisit(0, "start", observed.screen)
             addOutput(InputItem.UserText(observed.output), observed.screen)
-            observed.screenshot?.let { addImage(input, it) }
+            if (executor.screenshotModeEnabled) observed.screenshot?.let { addImage(input, it) }
+            else check(observed.screenshot == null) { "Text-Only privacy invariant violated: observation returned a screenshot" }
             addTips(input, observed.screen, tipped)
         }
 
@@ -324,6 +328,10 @@ class AgentLoop(
                 val apiStartedNs = System.nanoTime()
                 val apiName = model.javaClass.simpleName.ifBlank { "Model API" }
                 onDebug?.invoke("API request #$apiNumber → $apiName started")
+                val ledger = if (textOnly && recentTextOnlyActions.isNotEmpty()) {
+                    InputItem.DeveloperText("Last ${recentTextOnlyActions.size} phone actions and results (text only):\n" + recentTextOnlyActions.joinToString("\n"))
+                } else null
+                ledger?.let { input += it }
                 val next = try {
                     streamTurn(input, watch.takeIf { restarts < Speculation.MAX_RESTARTS })
                 } catch (e: Overflow) {
@@ -332,6 +340,7 @@ class AgentLoop(
                     overflowRetried = true
                     continue
                 } finally {
+                    ledger?.let { input.remove(it) }
                     onDebug?.invoke("API request #$apiNumber ← ended in ${(System.nanoTime() - apiStartedNs) / 1_000_000}ms")
                 }
                 if (next != null) {
@@ -492,6 +501,18 @@ class AgentLoop(
                     declinedActionNeedsFollowThrough = false
                     followThroughRequested = false
                 }
+                if (textOnly && call.name in TEXT_ONLY_INDEXED_ACTIONS) {
+                    val args = runCatching { Json.parseToJsonElement(call.argumentsJson) as? JsonObject }.getOrNull()
+                    val index = (args?.get("index") as? JsonPrimitive)?.content
+                    val actionLabel = when (call.name) {
+                        "type_text" -> "type_text [$index]"
+                        "scroll" -> "scroll [$index] ${(args?.get("direction") as? JsonPrimitive)?.content.orEmpty()}"
+                        else -> "${call.name} [${index ?: "n/a"}]"
+                    }
+                    val shortResult = result.output.substringBefore("\n# Screen").replace(Regex("\\s+"), " ").take(220)
+                    recentTextOnlyActions.addLast("$actionLabel → $shortResult")
+                    while (recentTextOnlyActions.size > 3) recentTextOnlyActions.removeFirst()
+                }
                 input += call
                 val modelOutput = annotate(output, step, description, result.screen)
                 emit(AgentEvent.Trace(
@@ -500,7 +521,8 @@ class AgentLoop(
                     DiagnosticKind.TOOL_OUTPUT,
                 ))
                 addOutput(InputItem.FunctionOutput(call.callId, modelOutput), result.screen)
-                result.screenshot?.let { addImage(input, it) }
+                if (executor.screenshotModeEnabled) result.screenshot?.let { addImage(input, it) }
+                else check(result.screenshot == null) { "Text-Only privacy invariant violated: tool returned a screenshot" }
                 if (result.modelImages.isNotEmpty()) {
                     input += InputItem.UserText("Rendered local document pages for visual inspection:", result.modelImages)
                 }
@@ -872,6 +894,7 @@ class AgentLoop(
         const val SCREEN_CHANGED = "# Screen changed while you were deciding (act on this one)\n"
 
         val QUIET_TOOLS = setOf("finish", "show_card", "remember", "forget", "delegate")
+        private val TEXT_ONLY_INDEXED_ACTIONS = setOf("tap", "long_press", "type_text", "scroll", "press_key", "open_app", "open_uri", "wait")
 
         /** Actions that make up an app tip: the ones that change the screen. */
         val TIP_ACTIONS = setOf("tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "batch")

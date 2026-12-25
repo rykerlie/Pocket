@@ -436,6 +436,7 @@ class AgentRunner(
         val msg = RunMessages()
         val developerDiagnostics = settings.developerDiagnostics.first()
         val screenControlEnabled = screenAllowed && settings.screenControl.first()
+        val textOnlyMode = settings.screenContent.first() == ScreenContent.TEXT_ONLY
         _liveSteps.value = emptyList()
         _liveSearches.value = 0
         _diagnostics.value = emptyList()
@@ -516,7 +517,7 @@ class AgentRunner(
             // or a connector failing still changes them, and costs that message its cache hit.
             val goal = ChatGoalStore.load(context, id).takeIf { it.enabled }?.text
             val instructions = AgentPrompt.build(
-                personalization, policy.inject, policy.offerRemember, settings.webSearch.first(), goal = goal,
+                personalization, policy.inject, policy.offerRemember, settings.webSearch.first(), goal = goal, textOnly = textOnlyMode,
             )
             val memoryNote = AgentPrompt.memoryNote(chosen, policy.inject)
             val title = chats.conversations().first().firstOrNull { it.id == id }?.title
@@ -599,7 +600,7 @@ class AgentRunner(
                     historyTainted = historyTainted,
                     // The switch never widens a routine run: nobody wrote this request just now.
                     confirmSend = settings.confirmSend.first(),
-                    screenshots = settings.screenContent.first() == ScreenContent.ALL,
+                    screenshots = !textOnlyMode,
                     fixedSend = routine?.fixedSend,
                     appContext = context,
                     inlineRisk = settings.riskJudge.first(),
@@ -627,6 +628,7 @@ class AgentRunner(
                     }
                 },
                 helperModel = helperModel,
+                textOnly = textOnlyMode,
                 appTips = if (policy.appTips) {
                     { pkg -> AppTips.note(pkg, tips.top(pkg, text, TIPS_PER_APP)) }
                 } else {

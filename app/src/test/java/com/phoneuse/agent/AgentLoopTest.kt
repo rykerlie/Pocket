@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -89,6 +90,25 @@ class AgentLoopTest {
     ): Rig {
         val steering = SteeringQueue()
         return Rig(dev, steering, AgentLoop(model, ToolExecutor(dev, gate), steering, maxSteps, helperModel = helper))
+    }
+
+    @Test fun textOnlyNeverAttachesScreenImageAndSendsRecentActionFeedbackAsText() = runTest {
+        val dev = FakeDeviceController(listOf(snap))
+        val model = FakeModelClient(listOf(turn(call("tap", """{\"index\":0}""")), finish()))
+        val executor = ToolExecutor(dev, FakeUserGate(), screenshots = false)
+        val loop = AgentLoop(model, executor, SteeringQueue(), textOnly = true)
+
+        loop.run(emptyList(), "Open the first item", observeFirst = true).toList()
+
+        assertTrue(model.inputs.all { input -> input.none { it is InputItem.UserImage } })
+        assertTrue(model.inputs.first().filterIsInstance<InputItem.UserText>().any { it.text.contains("[0]") })
+        assertTrue(model.inputs[1].filterIsInstance<InputItem.DeveloperText>().any {
+            it.text.contains("Last 1 phone actions") && it.text.contains("had no effect")
+        })
+        val tapSpec = model.specs.first().single { it.name == "tap" }
+        val tapProperties = tapSpec.parameters["properties"]!!.jsonObject
+        assertTrue(tapProperties.containsKey("index"))
+        assertFalse(tapProperties.containsKey("x"))
     }
 
     @Test fun modelCallRestartsWhenScreenChangesWhileItThinks() = runTest {

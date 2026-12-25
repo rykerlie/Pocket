@@ -117,7 +117,7 @@ class ToolSpecsPinTest {
         assertNull(textOnlyScreen.screenshot)
         for (name in listOf("screenshot", "analyze_canvas", "tap_and_verify", "refine_grid", "tap_grid")) {
             val call = InputItem.FunctionCall("capture-off-$name", name, "{}")
-            assertTrue(name, executor.execute(call, null).output.contains("screen capture is off"))
+            assertTrue(name, executor.execute(call, null).output.contains("requires screenshots"))
         }
     }
 

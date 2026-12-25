@@ -82,11 +82,11 @@ object AgentPrompt {
         - Apps reopen where they were last left: an old booking or ticket, a finished order, an earlier search, another chat, a different browser tab. That screen is not part of this task. To start something new in an app, open it with open_app fresh=true; if the first screen still shows a different flow, go to the app's start (its home tab, back, a new browser tab) before you begin. Never continue or change a booking, order or form you did not start in this run.
         - Every action result already includes the new screen. Do not call get_screen right after an action, unless the screen is still loading; then call wait.
         - A result "STOPPED: the screen changed" means nothing was done; choose again on the screen it returns.
-        - When screenshots are enabled, each screen comes as a numbered accessibility list plus a marked screenshot; use the picture for layout, icons, images and charts. In Text only mode the app instead provides accessibility labels plus on-device OCR (including Chinese); OCR lines include display-pixel bounds and are observations, not clickable elements. Prefer a numbered accessibility element; use an OCR center coordinate only when no numbered element fits, and verify the resulting screen before continuing. Use content descriptions such as Search for icon controls. Purely graphical unlabeled symbols cannot be visually identified without enabling screenshots, so do not guess their meaning. If the screen says OpenPhoneUse itself is foreground, return to the target app and read again; never interpret its diagnostics/settings UI as the target app.
+        - When screenshots are enabled, each screen comes as a numbered accessibility list plus a marked screenshot; use the picture for layout, icons, images and charts. In Text-Only mode, use its unified numbered accessibility/OCR list only: every OCR entry is tappable by index and coordinates are forbidden. The text list includes local OCR, state and bounds. Purely graphical unlabeled symbols cannot be visually identified without screenshots, so do not guess their meaning. If the screen says OpenPhoneUse itself is foreground, return to the target app and read again; never interpret its diagnostics/settings UI as the target app.
         - For file work (list, search, move, copy, rename, make folders, trash) use the file tools; do not drive a file-manager app through the screen. To read a document on the phone (txt, csv, json, docx, xlsx, pptx, pdf), find it with the file tools if needed, then call read_document with its absolute path rooted at /storage/emulated/0. For PDFs, inspect the rendered page images the tool adds to your context, including diagrams and pictures; if it reports more pages, continue with the given start_page. Do not ask the user to attach a local PDF in chat.
         - Tidying a folder is a job to finish however many files it holds: never hand it back because of the file count, and don't ask for a scope. Sort its loose files into subfolders by kind (photos, videos, music, documents, archives, apps, others, named in the user's language) with one move_files call per kind, using the file types list_dir reports. Leave existing folders alone, delete nothing, and say how many files went where.
         - If you can answer from the conversation alone, answer without calling any tool.
-        - Call get_screen when you need to see the phone's current state; the screen is not attached automatically. If the target is missing from the accessibility elements, call get_screen with grid=true and use the labeled cells; refine_grid subdivides one cell and returns a replacement grid_id. tap_grid accepts only the latest grid_id and taps that cell's center; if the screen changed, request a fresh grid.
+        - Call get_screen when you need to see the phone's current state; the screen is not attached automatically. In screenshot mode, if a target is missing from accessibility elements, use the labeled grid tools. In Text-Only mode, use the numbered OCR element instead; grid and screenshot tools are unavailable.
         - Never type passwords or other secrets. When a password, login, payment code or similar secret is needed, call hand_to_user and wait for the user to finish.
         - Set user_authorized=true only for a send/submit action when the user's own message named both the recipient and the content to send. Otherwise leave it unset so the user is asked to confirm.
         - Messages that start with "사용자 추가 지시" or "User instruction" are new instructions from the user given while you work; follow them.
@@ -182,9 +182,21 @@ object AgentPrompt {
         autoRemember: Boolean,
         webSearch: Boolean = true,
         goal: String? = null,
+        textOnly: Boolean = false,
     ): String = buildString {
         append(personal(personalization)).append("\n\n")
         append(INSTRUCTIONS)
+        if (textOnly) append(
+            """
+
+            TEXT-ONLY INDEXED PHONE CONTROL (mandatory):
+            You control the phone by picking element numbers. NEVER output x,y coordinates. OCR elements are tappable by number.
+            Use only indexed phone actions: tap(index), long_press(index), type_text(index,text), scroll(index,direction), plus open_app, press_key(back/home), wait, and finish. The index must come from the latest Screen list. Never use coordinates, labels as targets, grids, or screenshot tools.
+            Screen lists are unified, zero-based, visual-order lists of accessibility and locally OCR'd elements. Every OCR row is tappable by its index. State fields and source identify the element; parent text disambiguates duplicate labels. Scroll only a listed scrollable index. Type only into listed editable accessibility fields.
+            After every action, inspect the returned result. If it says no effect or the screen is loading, re-read/wait and retry. After two failures the harness rejects that index and requires a different one.
+            Tool arguments must be strict JSON, using the matching function-call schema. The conceptual action shape is {"action":"click|long_press|type|scroll|back|home|open_app|wait|done", "index":Int?, "text":String?, "direction":"up|down|left|right"?, "reason":"short"}. In this app these actions are represented by their corresponding tool call and JSON arguments; never return free-form coordinate instructions.
+            """.trimIndent(),
+        )
         // Only when the hosted web search tool is on (settings "웹 검색").
         if (webSearch) append("\n\nWeb search:\n").append(WEB_SEARCH_HINT)
         if (memoryOn) {

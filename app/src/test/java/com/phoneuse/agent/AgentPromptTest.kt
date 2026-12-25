@@ -115,7 +115,9 @@ class AgentPromptTest {
         assertTrue("one recommendation with its reason in two to four sentences" in i)
         // Speed hints.
         assertTrue("Do not call get_screen right after an action" in i)
-        assertTrue("OCR lines include display-pixel bounds" in i)
+        assertTrue("unified numbered accessibility/OCR list" in i)
+        assertTrue("coordinates are forbidden" in i)
+        assertTrue("OCR elements are tappable by index" in i)
         assertTrue("return to the target app and read again" in i)
         // Safety rules are still there.
         assertTrue("unless the screen is still loading; then call wait" in i)

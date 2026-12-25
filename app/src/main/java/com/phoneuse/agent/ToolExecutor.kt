@@ -17,6 +17,8 @@ import com.phoneuse.screen.CompressedScreen
 import com.phoneuse.screen.ScreenSnapshot
 import com.phoneuse.screen.TreeCompressor
 import com.phoneuse.screen.UiNode
+import com.phoneuse.screen.UiElement
+import com.phoneuse.screen.UiElementSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -59,6 +61,60 @@ private class StepFail(message: String) : Exception(message)
 /** The element the model chose is no longer on the live screen [fresh]; nothing was done. */
 private class StaleTarget(val fresh: CompressedScreen) : Exception("screen changed")
 private class WithheldScreen(val screen: CompressedScreen) : Exception("screen capture failed")
+
+internal data class OcrItem(val text: String, val bounds: Bounds)
+
+internal object TextOnlyElementAssembler {
+    fun merge(a11y: List<UiElement>, ocr: List<OcrItem>, screen: CompressedScreen): List<UiElement> {
+        val merged = a11y.filter { element ->
+            !element.bounds.isEmpty && element.bounds.right > 0 && element.bounds.bottom > 0 &&
+                element.bounds.left < screen.displayWidth && element.bounds.top < screen.displayHeight
+        }.toMutableList()
+        for (line in ocr) {
+            if (line.bounds.isEmpty || line.bounds.right <= 0 || line.bounds.bottom <= 0 || line.bounds.left >= screen.displayWidth || line.bounds.top >= screen.displayHeight) continue
+            if (merged.any { it.source == UiElementSource.A11Y && overlap(it.bounds, line.bounds) > 0.5 && similar(it.text, line.text) }) continue
+            val parent = a11y.filter { it.bounds.contains(line.bounds) && it.clickable }.minByOrNull {
+                (it.bounds.right - it.bounds.left).toLong() * (it.bounds.bottom - it.bounds.top)
+            }?.let { it.text.takeIf { text -> text.isNotBlank() } ?: it.parentText }
+            val label = short(line.text)
+            val node = UiNode(-1, emptyList(), "Text", label, null, null, null, line.bounds.clippedTo(screen.displayWidth, screen.displayHeight), clickable = true)
+            val clipped = line.bounds.clippedTo(screen.displayWidth, screen.displayHeight)
+            merged += UiElement(-1, UiElementSource.OCR, label, null, null, "Text", clipped,
+                normalized(clipped, screen.displayWidth, screen.displayHeight), true, false, true, false,
+                false, false, false, parent, false, node)
+        }
+        return merged.distinctBy { listOf(it.source, it.text.lowercase(), it.bounds) }
+            .sortedWith(compareByDescending<UiElement> { it.clickable || it.longClickable || it.scrollable || it.focused || it.className == "EditText" }
+                .thenBy { it.bounds.top }.thenBy { it.bounds.left })
+            .take(60).sortedWith(compareBy<UiElement> { it.bounds.top }.thenBy { it.bounds.left })
+    }
+
+    private fun overlap(a: Bounds, b: Bounds): Double {
+        val w = (minOf(a.right, b.right) - maxOf(a.left, b.left)).coerceAtLeast(0)
+        val h = (minOf(a.bottom, b.bottom) - maxOf(a.top, b.top)).coerceAtLeast(0)
+        val area = w.toLong() * h
+        val union = (a.right - a.left).toLong() * (a.bottom - a.top) + (b.right - b.left).toLong() * (b.bottom - b.top) - area
+        return if (union <= 0) 0.0 else area.toDouble() / union
+    }
+
+    private fun similar(a: String, b: String): Boolean {
+        val x = a.lowercase().replace(Regex("\\W+"), "")
+        val y = b.lowercase().replace(Regex("\\W+"), "")
+        return x == y || x.contains(y) || y.contains(x)
+    }
+
+    private fun short(value: String): String {
+        val clean = value.replace(Regex("\\s+"), " ").trim()
+        return if (clean.codePointCount(0, clean.length) <= 40) clean else clean.substring(0, clean.offsetByCodePoints(0, 39)) + "…"
+    }
+
+    private fun normalized(bounds: Bounds, width: Int, height: Int) = Bounds(
+        (bounds.left.toLong() * 1000 / width.coerceAtLeast(1)).toInt(),
+        (bounds.top.toLong() * 1000 / height.coerceAtLeast(1)).toInt(),
+        (bounds.right.toLong() * 1000 / width.coerceAtLeast(1)).toInt(),
+        (bounds.bottom.toLong() * 1000 / height.coerceAtLeast(1)).toInt(),
+    )
+}
 
 /**
  * [trustUserAuthorized] false (a run started from a card button, whose text the user did not write) makes
@@ -217,11 +273,37 @@ class ToolExecutor(
 
     /** Apps checked this run (see [checkedScreen]): true for a confirmed block, false for a previous success. */
     private val protectedApps = HashMap<String, Boolean>()
+    private val textOnlyFailedIndices = HashMap<String, Int>()
+
+    private fun textOnlyElement(index: Int, screen: CompressedScreen): UiElement {
+        val element = screen.uiElements[index] ?: throw StepFail("no element [$index] on the last screen read")
+        val b = element.bounds
+        if (!element.enabled) throw StepFail("element [$index] is disabled")
+        if (b.isEmpty || b.right <= 0 || b.bottom <= 0 || b.left >= screen.displayWidth || b.top >= screen.displayHeight) {
+            throw StepFail("element [$index] is not on-screen")
+        }
+        val failureKey = "${elementListHash(screen)}:$index:${element.text}:${element.bounds}"
+        if ((textOnlyFailedIndices[failureKey] ?: 0) >= 2) {
+            throw StepFail("element [$index] already had no effect twice; choose a different index")
+        }
+        return element
+    }
+
+    private fun elementListHash(screen: CompressedScreen): Int = screen.uiElements.values.fold(17) { hash, e ->
+        var h = 31 * hash + e.text.hashCode()
+        h = 31 * h + e.bounds.hashCode()
+        h = 31 * h + listOf(e.enabled, e.focused, e.checked, e.selected, e.clickable, e.scrollable).hashCode()
+        h
+    }
 
     private class ScreenRead(val tree: ScreenSnapshot, val session: Int?) {
-        val screen = TreeCompressor.compress(tree)
+        var screen = TreeCompressor.compress(tree)
+        var textOnlyPrepared = false
         var captureSucceeded = false
     }
+
+    /** The model never receives a captured image in this mode; the image exists only long enough for local OCR. */
+    val screenshotModeEnabled: Boolean get() = screenshots
 
     private var lastRead: ScreenRead? = null
 
@@ -264,9 +346,16 @@ class ToolExecutor(
             // Enforce before argument parsing, screen refreshes, or dispatch; even a stale/malicious tool call
             // must not read or act on the screen when the user disabled screen control.
             if (!screenControl && call.name in SCREEN_CONTROL_TOOLS) return error("AI screen control is disabled in OpenPhoneUse settings. Android's accessibility service is a separate setting and can remain enabled.")
+            if (!screenshots && call.name in TEXT_ONLY_BLOCKED_TOOLS) return error("This screen action requires screenshots; use indexed Text-Only elements instead")
             if (!screenshots && call.name in SCREEN_CAPTURE_TOOLS) return error("screen capture is off in Settings")
             if (current != null && call.name in SCREEN_TOOLS && interruptedSinceRead()) return interrupted()
             val args = parseArgs(call.argumentsJson)
+            if (!screenshots && call.name in setOf("tap", "long_press", "type_text", "scroll")) {
+                if (listOf("x", "y", "x1", "y1", "x2", "y2", "points", "target", "bbox").any(args::containsKey)) {
+                    return error("Text-Only mode rejects coordinates and label targets; retry with the latest element index")
+                }
+                if (args.int("index") == null) return error("Text-Only mode requires an element index; retry using the latest screen list")
+            }
             if (call.name in TWO_FINGER_TOOLS) checkGestureTarget(args)
             if (current == null && call.name in SCREEN_TOOLS) markThirdParty()
             if (current == null && call.name in SCREEN_TOOLS && namesSpot(call.name, args)) {
@@ -335,9 +424,9 @@ class ToolExecutor(
     }
 
     private inner class ScreenModule : ToolModule {
-        override val specs: List<ToolSpec> get() = ScreenToolSpecs.all
+        override val specs: List<ToolSpec> get() = if (screenshots) ScreenToolSpecs.all else ScreenToolSpecs.forTextOnly()
         override val offered: Set<String>
-            get() = if (screenshots) super.offered else specs.mapTo(HashSet()) { it.name } - SCREEN_CAPTURE_TOOLS
+            get() = if (screenshots) super.offered else specs.mapTo(HashSet()) { it.name } - TEXT_ONLY_BLOCKED_TOOLS
 
         override suspend fun run(name: String, args: JsonObject, context: ToolContext): ToolResult {
             val current = context.screen
@@ -393,26 +482,41 @@ class ToolExecutor(
     ): String? {
         actedOn = null
         var verificationCounts: String? = null
+        var textOnlyVerification: Triple<Int, Int, String>? = null
         when (tool) {
             "tap", "long_press" -> {
                 val seen = need(screenOrNull)
+                if (!screenshots && (args.int("index") == null || args["x"] != null || args["y"] != null)) {
+                    throw ArgException("Text-Only actions require an element index; x/y coordinates are not accepted")
+                }
                 val now = liveScreen(live)
                 val t = liveTarget(args, seen, now)
+                val unified = if (!screenshots) textOnlyElement(t.index ?: throw ArgException("index required"), now) else null
                 // A point, or an element with no label, is also judged by what is around it.
                 val judgeAround = args.int("index") == null || t.index?.let { now.fullLabels[it] }.isNullOrBlank()
                 if (allowed(tool, t.index, now, args, if (judgeAround) t.x to t.y else null) == Gate.DENIED) return null
-                // An element is clicked as itself first (works under the touch blocker); a point, or an element
-                // that cannot be clicked that way, gets a real touch.
                 val long = tool == "long_press"
-                val clicked = t.index?.let { now.elements[it] }?.let { device.click(it, long) } == true
+                val a11yClick = screenshots || unified?.source == UiElementSource.A11Y
+                val clicked = if (a11yClick) t.index?.let { now.elements[it] }?.let { device.click(it, long) } == true else false
                 val ok = clicked || if (long) device.longPress(t.x, t.y) else device.tap(t.x, t.y)
                 if (!ok) throw StepFail("$tool failed")
+                if (!screenshots && unified != null) {
+                    val hash = elementListHash(now)
+                    textOnlyVerification = Triple(unified.id, hash, "$hash:${unified.id}:${unified.text}:${unified.bounds}")
+                }
             }
             "type_text" -> {
+                if (!screenshots && (args.int("index") == null || args["x"] != null || args["y"] != null)) {
+                    throw ArgException("Text-Only typing requires an editable element index; coordinates are not accepted")
+                }
                 val seen = need(screenOrNull)
                 val asked = args.requireInt("index")
                 val now = liveScreen(live)
                 val index = liveIndex(asked, seen, now)
+                val unified = if (!screenshots) textOnlyElement(index, now) else null
+                if (unified != null && (unified.source != UiElementSource.A11Y || !unified.node.editable)) {
+                    throw StepFail("element [$asked] is not an editable accessibility field")
+                }
                 val node = element(index, now)
                 if (node.password || isPasswordField(node)) throw StepFail("password field — use hand_to_user")
                 if (isSensitiveField(node)) throw StepFail("card or ID number field — use hand_to_user")
@@ -428,18 +532,34 @@ class ToolExecutor(
                 ) {
                     return null
                 }
+                if (!screenshots) {
+                    val hash = elementListHash(now)
+                    textOnlyVerification = Triple(index, hash, "$hash:$index:${unified?.text}:${unified?.bounds}")
+                }
                 if (!device.setText(node, text)) throw StepFail("$tool failed")
                 if (args.bool("submit") == true && !device.imeEnter(node)) throw StepFail("$tool failed")
             }
             "scroll" -> {
                 val direction = args.requireStr("direction")
                 if (direction !in DIRECTIONS) throw ArgException("direction must be one of $DIRECTIONS")
+                if (!screenshots && args.int("index") == null) throw ArgException("Text-Only scrolling requires a scrollable element index")
                 val now = liveScreen(live)
                 val node = args.int("index")?.let { asked ->
                     val seen = need(screenOrNull)
-                    element(liveIndex(asked, seen, now), now)
+                    val index = liveIndex(asked, seen, now)
+                    if (!screenshots) {
+                        val unified = textOnlyElement(index, now)
+                        if (!unified.scrollable) throw StepFail("element [$asked] is not scrollable")
+                    }
+                    element(index, now)
                 }
                 if (!device.scroll(node, direction)) throw StepFail("$tool failed")
+                if (!screenshots) {
+                    val index = args.int("index")!!
+                    val unified = now.uiElements.getValue(index)
+                    val hash = elementListHash(now)
+                    textOnlyVerification = Triple(index, hash, "$hash:$index:${unified.text}:${unified.bounds}")
+                }
             }
             "drag" -> {
                 val seen = need(screenOrNull)
@@ -534,6 +654,18 @@ class ToolExecutor(
             "open_uri" -> if (!device.openUri(args.requireStr("uri"))) throw StepFail("$tool failed")
             "wait" -> delay(args.requireInt("ms").coerceIn(0, MAX_WAIT_MS).toLong())
             else -> throw StepFail("unknown tool $tool")
+        }
+        textOnlyVerification?.let { (index, beforeHash, failureKey) ->
+            delay(700)
+            val after = readNow()
+            if (after.uiElements.isEmpty()) return "Screen may be loading, use wait or re-read.\n${after.text}"
+            if (elementListHash(after) == beforeHash) {
+                val failures = (textOnlyFailedIndices[failureKey] ?: 0) + 1
+                textOnlyFailedIndices[failureKey] = failures
+                val retryHint = if (failures >= 2) " This index has failed twice; you must choose a different index." else " Try a different element, scroll, or wait."
+                return "Action $tool [$index] had no effect. Screen unchanged.$retryHint"
+            }
+            textOnlyFailedIndices.remove(failureKey)
         }
         return verificationCounts?.let { "OK\n$it" } ?: "OK"
     }
@@ -1039,8 +1171,6 @@ class ToolExecutor(
         return ToolResult(apps.joinToString("\n") { "${it.label} (${it.packageName})" }, null, null, null)
     }
 
-    private data class OcrItem(val text: String, val bounds: Bounds)
-
     private suspend fun recognizeText(image: ByteArray, screen: CompressedScreen): List<OcrItem> {
         val bitmap = runCatching { BitmapFactory.decodeByteArray(image, 0, image.size) }.getOrNull() ?: return emptyList()
         return try {
@@ -1285,10 +1415,110 @@ class ToolExecutor(
     private suspend fun readTree(): CompressedScreen {
         val tree = device.snapshot()
         val previous = lastRead
-        if (previous != null && previous.session == seenInterruptions && !tree.truncated &&
+        val raw = if (screenshots && previous != null && previous.session == seenInterruptions && !tree.truncated &&
             tree.packageName != null && tree.roots.isNotEmpty() && previous.tree == tree
-        ) return previous.screen
-        return ScreenRead(tree, seenInterruptions).also { lastRead = it }.screen
+        ) previous else ScreenRead(tree, seenInterruptions).also { lastRead = it }
+        return if (screenshots || raw.textOnlyPrepared || raw.screen.ownAppInFront) raw.screen else prepareTextOnly(raw)
+    }
+
+    private suspend fun prepareTextOnly(read: ScreenRead): CompressedScreen {
+        if (read.textOnlyPrepared || read.screen.ownAppInFront) return read.screen
+        val (visible, image) = checkedScreen(read.screen, Capture.PLAIN)
+        val ocr = if (image != null) try { recognizeText(image, visible) } finally { image.fill(0) } else emptyList()
+        val visibleNodes = ArrayList<Pair<UiNode, String?>>()
+        fun descendantText(node: UiNode): String = buildList {
+            node.children.forEach { child ->
+                if (!child.isActionable) {
+                    sequenceOf(child.text, child.contentDescription, child.hint).firstOrNull { !it.isNullOrBlank() }?.trim()?.let { add(it) }
+                }
+                addAll(descendantText(child).split(" · ").filter { it.isNotBlank() })
+            }
+        }.distinct().joinToString(" · ")
+        fun visit(node: UiNode, ancestorRows: List<String>) {
+            val b = node.bounds
+            val onScreen = !node.covered && !b.isEmpty && b.right > 0 && b.bottom > 0 && b.left < visible.displayWidth && b.top < visible.displayHeight
+            if (!onScreen) return
+            val own = sequenceOf(node.text, node.contentDescription, node.hint).firstOrNull { !it.isNullOrBlank() }?.trim()
+            val eligible = node.isActionable || node.focused || !own.isNullOrBlank()
+            val parent = ancestorRows.lastOrNull { it.isNotBlank() }?.let { row ->
+                if (!own.isNullOrBlank()) row.replace(own, "", ignoreCase = true).replace(Regex("\\s*[·|,]\\s*"), " ").trim() else row
+            }?.takeIf { it.isNotBlank() }
+            if (eligible) visibleNodes += node to parent
+            val rowText = descendantText(node).ifBlank { own.orEmpty() }
+            val next = if (rowText.isNotBlank()) ancestorRows + rowText else ancestorRows
+            node.children.forEach { visit(it, next) }
+        }
+        read.tree.roots.forEach { visit(it, emptyList()) }
+        val a11y = visibleNodes.map { (node, parent) ->
+            val own = sequenceOf(node.text, node.contentDescription, node.hint).firstOrNull { !it.isNullOrBlank() }?.trim().orEmpty()
+            val iconOnly = own.isBlank() && (node.clickable || node.longClickable)
+            val label = if (iconOnly) iconLabel(node, parent, visible) else own
+            Triple(node, parent, UiElement(
+                id = -1, source = UiElementSource.A11Y, text = shortText(label),
+                contentDescription = node.contentDescription?.takeIf { it.isNotBlank() }?.let(::shortText),
+                hint = node.hint?.takeIf { it.isNotBlank() }?.let(::shortText),
+                className = node.className?.substringAfterLast('.')?.takeIf { it.isNotBlank() }
+                    ?: if (node.clickable || node.longClickable) "Button" else if (node.editable) "EditText" else "View",
+                bounds = node.bounds.clippedTo(visible.displayWidth, visible.displayHeight),
+                normalizedBounds = normalized(node.bounds.clippedTo(visible.displayWidth, visible.displayHeight), visible.displayWidth, visible.displayHeight),
+                clickable = node.clickable || node.longClickable || node.checkable || node.editable,
+                longClickable = node.longClickable, enabled = node.enabled, focused = node.focused,
+                checked = node.checked, selected = node.selected, scrollable = node.scrollable,
+                parentText = parent?.let(::shortText), isIconOnly = iconOnly, node = node,
+            ))
+        }.sortedWith(compareBy<Triple<UiNode, String?, UiElement>> { it.first.bounds.top }.thenBy { it.first.bounds.left })
+        val prioritized = TextOnlyElementAssembler.merge(a11y.map { it.third }, ocr, visible)
+        val nodes = LinkedHashMap<Int, UiNode>()
+        val labels = LinkedHashMap<Int, String>()
+        val full = LinkedHashMap<Int, String>()
+        val elements = LinkedHashMap<Int, UiElement>()
+        val out = StringBuilder("Screen: ${visible.displayWidth}x${visible.displayHeight}, density=${"%.2f".format(java.util.Locale.ROOT, visible.density)}, ${prioritized.size} elements")
+        prioritized.forEachIndexed { id, element ->
+            val e = element.copy(id = id)
+            elements[id] = e
+            nodes[id] = e.node
+            labels[id] = e.text
+            full[id] = e.text
+            out.append("\n[").append(id).append("] ").append(e.className).append(" ").append('"').append(e.text).append('"')
+            e.contentDescription?.takeIf { it != e.text }?.let { out.append(" contentDescription=\"").append(it).append('"') }
+            e.hint?.let { out.append(" hint=").append('"').append(it).append('"') }
+            e.parentText?.let { out.append(" in row ").append('"').append(it).append('"') }
+            out.append(" bounds=(").append(e.bounds.left).append(',').append(e.bounds.top).append(',').append(e.bounds.right).append(',').append(e.bounds.bottom).append(") norm=(")
+                .append(e.normalizedBounds.left).append(',').append(e.normalizedBounds.top).append(',').append(e.normalizedBounds.right).append(',').append(e.normalizedBounds.bottom).append(')')
+            out.append(" clickable=").append(e.clickable)
+                .append(" longClickable=").append(e.longClickable)
+                .append(" enabled=").append(e.enabled)
+                .append(" focused=").append(e.focused)
+                .append(" checked=").append(e.checked)
+                .append(" selected=").append(e.selected)
+                .append(" scrollable=").append(e.scrollable)
+            out.append(" source=").append(e.source.name)
+        }
+        val unified = CompressedScreen(out.toString(), nodes, labels, visible.packageName, full, visible.displayWidth,
+            visible.displayHeight, visible.density, captureBlocked = visible.captureBlocked,
+            ownAppInFront = visible.ownAppInFront, uiElements = elements)
+        read.screen = unified
+        read.textOnlyPrepared = true
+        return unified
+    }
+
+    private fun normalized(bounds: Bounds, width: Int, height: Int) = Bounds(
+        (bounds.left.toLong() * 1000 / width.coerceAtLeast(1)).toInt(),
+        (bounds.top.toLong() * 1000 / height.coerceAtLeast(1)).toInt(),
+        (bounds.right.toLong() * 1000 / width.coerceAtLeast(1)).toInt(),
+        (bounds.bottom.toLong() * 1000 / height.coerceAtLeast(1)).toInt(),
+    )
+
+    private fun iconLabel(node: UiNode, parent: String?, screen: CompressedScreen): String {
+        val b = node.bounds
+        val horizontal = if (b.centerX < screen.displayWidth / 3) "left" else if (b.centerX > screen.displayWidth * 2 / 3) "right" else "center"
+        val vertical = if (b.centerY < screen.displayHeight / 3) "top" else if (b.centerY > screen.displayHeight * 2 / 3) "bottom" else "middle"
+        return if (!parent.isNullOrBlank()) "[Icon button in row ${shortText(parent)}]" else "[Icon button $vertical-$horizontal]"
+    }
+
+    private fun shortText(value: String): String {
+        val clean = value.replace(Regex("\\s+"), " ").trim()
+        return if (clean.codePointCount(0, clean.length) <= 40) clean else clean.substring(0, clean.offsetByCodePoints(0, 39)) + "…"
     }
 
     private suspend fun settled(head: String, afterTool: String? = null, baseline: CompressedScreen? = null): ToolResult =
@@ -1302,6 +1532,10 @@ class ToolExecutor(
             val notice = "# Screen unavailable\nOpenPhoneUse itself is in the foreground. No app UI text or screenshot was sent. " +
                 "Return to the user's target app (for example, press Back), then call get_screen again. Do not act on or infer from OpenPhoneUse UI."
             return ToolResult(prefix + screen.text + "\n\n" + notice, screen, null, null)
+        }
+        if (!screenshots) {
+            // This screen has already been assembled locally as one indexed list. Never return its bitmap.
+            return ToolResult(prefix + screen.text, screen, null, null)
         }
         return try {
             // Text-only still performs local OCR on-device. The bitmap is discarded here and is never attached
@@ -1546,6 +1780,9 @@ class ToolExecutor(
         /** Screen capture is disabled in the Text-only mode, so model tool calls cannot request a fresh screen. */
         // get_screen stays available in Text only: its image is OCRed locally and discarded, never sent to the model.
         private val SCREEN_CAPTURE_TOOLS = setOf("screenshot", "analyze_canvas", "tap_and_verify", "refine_grid", "tap_grid")
+        private val TEXT_ONLY_BLOCKED_TOOLS = SCREEN_CAPTURE_TOOLS + setOf(
+            "swipe", "drag", "spread_tap", "pinch", "zoom_in", "zoom_out", "rotate", "two_finger_swipe", "batch",
+        )
         /** Screen control is a strict deny-by-default gate for every screen module tool except list_apps. */
         private val SCREEN_CONTROL_TOOLS: Set<String> = DEVICE_TOOLS + setOf("delegate")
         /** How long a batch step's target label may take to appear, and how often the screen is re-read. */

@@ -21,6 +21,8 @@ class CompressedScreen(
     val captureBlocked: Boolean = false,
     /** The app's own activity is foreground; its OCR must never be mistaken for the user's target app. */
     val ownAppInFront: Boolean = false,
+    /** Unified zero-based text-only element list; absent in screenshot mode. */
+    val uiElements: Map<Int, UiElement> = emptyMap(),
 ) {
     /** Where to touch element [index]: the centre of its bounds clipped to the display. */
     fun tapPoint(index: Int): Pair<Int, Int> {
