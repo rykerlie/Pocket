@@ -1720,7 +1720,7 @@ class ToolExecutorTest {
         assertNull(ToolExecutor.findLabel("장바구니", screen))
     }
 
-    @Test fun textOnlyRejectsCoordinatesAndRequiresIndicesForScreenActions() = runTest {
+    @Test fun textOnlyRejectsCoordinateTapAndScrollWithoutIndex() = runTest {
         val dev = FakeDeviceController(listOf(base))
         val ex = ToolExecutor(dev, FakeUserGate(), screenshots = false)
         val point = ex.execute(call("tap", """{"x":200,"y":130}"""), screenOf(base))
@@ -1732,7 +1732,7 @@ class ToolExecutorTest {
         assertTrue(dev.calls.none { it.startsWith("tap(") || it.startsWith("scroll(") || it.startsWith("setText(") })
     }
 
-    @Test fun textOnlyIndexedEditAndScrollDispatchAndNoEffectFeedbackAreVerifiedWithoutImage() = runTest {
+    @Test fun textOnlyTypesIntoIndexedEditTextAndScrollsIndexedContainer() = runTest {
         val field = UiNode(0, listOf(0), "android.widget.EditText", null, null, "Search", null,
             Bounds(100, 100, 400, 180), editable = true, focused = true)
         val list = UiNode(0, listOf(1), "androidx.recyclerview.widget.RecyclerView", null, null, null, null,

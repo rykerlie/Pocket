@@ -103,6 +103,13 @@ class AgentPromptTest {
         assertTrue(prompt, "move_files" in prompt)
     }
 
+    @Test fun textOnlyPromptRequiresUnifiedIndexedOcrAndForbidsCoordinates() {
+        val prompt = AgentPrompt.build(Personalization(), memoryOn = false, autoRemember = false, textOnly = true)
+        assertTrue("unified, zero-based" in prompt)
+        assertTrue("Every OCR row is tappable by its index" in prompt)
+        assertTrue("NEVER output x,y coordinates" in prompt)
+    }
+
     @Test fun assistantPersonaAndAnswerQuality() {
         val i = AgentPrompt.INSTRUCTIONS
         assertTrue(i.startsWith("You are OpenPhoneUse, the user's everyday AI assistant on their phone."))
@@ -115,9 +122,6 @@ class AgentPromptTest {
         assertTrue("one recommendation with its reason in two to four sentences" in i)
         // Speed hints.
         assertTrue("Do not call get_screen right after an action" in i)
-        assertTrue("unified numbered accessibility/OCR list" in i)
-        assertTrue("coordinates are forbidden" in i)
-        assertTrue("Every OCR row is tappable by its index" in i)
         assertTrue("return to the target app and read again" in i)
         // Safety rules are still there.
         assertTrue("unless the screen is still loading; then call wait" in i)
