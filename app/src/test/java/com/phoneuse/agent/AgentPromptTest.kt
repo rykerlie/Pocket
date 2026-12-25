@@ -117,7 +117,7 @@ class AgentPromptTest {
         assertTrue("Do not call get_screen right after an action" in i)
         assertTrue("unified numbered accessibility/OCR list" in i)
         assertTrue("coordinates are forbidden" in i)
-        assertTrue("OCR elements are tappable by index" in i)
+        assertTrue("Every OCR row is tappable by its index" in i)
         assertTrue("return to the target app and read again" in i)
         // Safety rules are still there.
         assertTrue("unless the screen is still loading; then call wait" in i)

@@ -139,7 +139,7 @@ class ToolExecutorTest {
         val sparse = snap("A")
         val ex = ToolExecutor(FakeDeviceController(listOf(sparse, sparse)), FakeUserGate(), screenshots = false)
         assertNull(ex.observe().screenshot)
-        assertTrue(ex.execute(call("screenshot", "{}"), null).output.contains("screen capture is off"))
+        assertTrue(ex.execute(call("screenshot", "{}"), null).output.contains("requires screenshots"))
     }
 
     @Test fun suggestedRunIsTaintedFromItsFirstStep() = runTest {

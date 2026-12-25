@@ -94,7 +94,7 @@ class AgentLoopTest {
 
     @Test fun textOnlyNeverAttachesScreenImageAndSendsRecentActionFeedbackAsText() = runTest {
         val dev = FakeDeviceController(listOf(snap))
-        val model = FakeModelClient(listOf(turn(call("tap", """{\"index\":0}""")), finish()))
+        val model = FakeModelClient(listOf(turn(call("tap", """{"index":0}""")), finish()))
         val executor = ToolExecutor(dev, FakeUserGate(), screenshots = false)
         val loop = AgentLoop(model, executor, SteeringQueue(), textOnly = true)
 
