@@ -84,8 +84,8 @@ jobs:
           DIAGNOSTIC="$(printf '%s' "$VERIFY_OUTPUT" | tr '\n' ' ' | cut -c1-500)"
           echo "::notice title=APK checks::package=$PACKAGE; versionCode=$VERSION_CODE; versionName=$VERSION; signer SHA-256=$CERT; $DIAGNOSTIC"
           test "$PACKAGE" = 'com.phoneuse'
-          test "$VERSION_CODE" = '35'
-          test "$VERSION" = '0.0.35'
+          test "$VERSION_CODE" = '36'
+          test "$VERSION" = '0.0.36'
           test "$CERT" = '51976ef1e91f699cf39639ace8bbe9e9757fdc4e04139c5ebe28bc469f54f70d'
 
       - name: Publish direct APK download
@@ -94,22 +94,22 @@ jobs:
         shell: bash
         run: |
           APK='app/build/outputs/apk/debug/app-debug.apk'
-          RELEASE_APK='OpenPhoneUse-transient-warning-capture-v0.0.35.apk'
+          RELEASE_APK='OpenPhoneUse-shizuku-accessibility-health-recovery-v0.0.36.apk'
           cp "$APK" "$RELEASE_APK"
-          if gh release view v0.0.35 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload v0.0.35 "$RELEASE_APK" --repo "$GITHUB_REPOSITORY"
+          if gh release view v0.0.36 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload v0.0.36 "$RELEASE_APK" --repo "$GITHUB_REPOSITORY"
           else
-            gh release create v0.0.35 "$RELEASE_APK" \
+            gh release create v0.0.36 "$RELEASE_APK" \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title 'OpenPhoneUse 0.0.35' \
-              --notes 'Version 0.0.35 preserves short-lived app warnings for the agent, alongside indexed Text-Only screen control with local OCR, index-only actions, post-action verification, and screenshot-free model input. Payments and deletions always require approval; additional risk categories are controlled by the in-app setting.'
+              --title 'OpenPhoneUse 0.0.36' \
+              --notes 'Version 0.0.36 adds Shizuku-backed runtime health checks and targeted accessibility rebind recovery while preserving other enabled services. It also includes short-lived warning capture and indexed Text-Only screen control. Payments and deletions always require approval; additional risk categories are controlled by the in-app setting.'
           fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OpenPhoneUse-transient-warning-capture-v0.0.35
+          name: OpenPhoneUse-shizuku-accessibility-health-recovery-v0.0.36
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
