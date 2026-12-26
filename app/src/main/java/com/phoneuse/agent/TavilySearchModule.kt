@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit
  * rate-limited per IP (HTTP 429 on shared VPN addresses), so every failure records its reason and the next
  * engine gets the query; the result header names the engine that answered. No keys anywhere.
  */
-internal class TavilySearchModule : ToolModule {
+internal class TavilySearchModule(shared: OkHttpClient? = null) : ToolModule {
     override val specs: List<ToolSpec> = listOf(
         ToolSpec(
             "web_search",
@@ -37,7 +37,7 @@ internal class TavilySearchModule : ToolModule {
         ),
     )
 
-    private val http = OkHttpClient.Builder()
+    private val http: OkHttpClient = (shared?.newBuilder() ?: OkHttpClient.Builder())
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()

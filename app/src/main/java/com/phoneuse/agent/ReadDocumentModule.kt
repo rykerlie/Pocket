@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.util.Base64
+import com.phoneuse.files.FileToolException
+import com.phoneuse.files.FileTools
 import com.phoneuse.model.InputItem
 import com.phoneuse.model.ToolSpec
 import kotlinx.coroutines.Dispatchers
@@ -17,14 +19,35 @@ import org.xmlpull.v1.XmlPullParserFactory
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.util.zip.ZipInputStream
 
+/** Raised when a document reader encounters malformed data or exceeds a defensive size limit. */
+internal class DocumentException(message: String) : Exception(message)
+
+/** Bounded stream reads shared by archive and decompression readers. */
+internal object BoundedBytes {
+    /** Reads [input] fully, throwing [DocumentException] once more than [limit] bytes arrive. */
+    fun readLimited(input: InputStream, limit: Long): ByteArray {
+        val out = ByteArrayOutputStream(limit.coerceAtMost(64L * 1024).toInt())
+        val buffer = ByteArray(8 * 1024)
+        var total = 0L
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            if (total > limit) throw DocumentException("document entry exceeds its safe size limit")
+            out.write(buffer, 0, count)
+        }
+        return out.toByteArray()
+    }
+}
+
 /**
- * Reads the text inside a document file directly through the file system — no screen, no app launch.
- * Plain text formats, Office Open XML (docx/xlsx/pptx via their zip XML, exact text), and PDFs with a
- * simple text layer (best-effort extraction), and renders PDF pages as images for the vision model. Added by our fork; MIT license retained.
+ * Reads document text and bounded PDF page images directly from files confined by [FileTools].
+ * Office archives are read with per-entry and cumulative expansion limits.
  */
-internal class ReadDocumentModule : ToolModule {
+internal class ReadDocumentModule(private val files: FileTools?) : ToolModule {
     override val specs: List<ToolSpec> = listOf(
         ToolSpec(
             "read_document",
@@ -43,10 +66,13 @@ internal class ReadDocumentModule : ToolModule {
         if (name != "read_document") return ToolResult("ERROR: unknown tool $name", null, null, null)
         val raw = args["path"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         if (raw.isEmpty()) return ToolResult("ERROR: missing path", null, null, null)
-        if (!raw.startsWith("/") || raw.contains("..")) {
-            return ToolResult("ERROR: give an absolute path without ..", null, null, null)
+        val fileTools = files ?: return ToolResult("ERROR: 모든 파일 접근 권한이 필요해요", null, null, null)
+        val file = try {
+            fileTools.fileForRead(raw)
+        } catch (e: FileToolException) {
+            return ToolResult("ERROR: ${e.message}", null, null, null)
         }
-        return withContext(Dispatchers.IO) { read(File(raw), args) }
+        return withContext(Dispatchers.IO) { read(file, args) }
     }
 
     private fun read(file: File, args: JsonObject): ToolResult {
@@ -83,7 +109,6 @@ internal class ReadDocumentModule : ToolModule {
         return ToolResult("${file.path}\n\n$shown", null, null, null)
     }
 
-    private class DocumentException(message: String) : Exception(message)
 
     private fun plainText(bytes: ByteArray): String {
         var text = String(bytes, Charsets.UTF_8)
@@ -96,22 +121,25 @@ internal class ReadDocumentModule : ToolModule {
 
     /** Collects the text of every [tag] element of one part inside an OOXML zip, splitting on [paragraph]. */
     private fun officeXml(zipBytes: ByteArray, part: String, paragraph: String, tag: String): String {
-        val xml = zipEntry(zipBytes, part) ?: throw DocumentException("file is not a valid $part document")
+        val budget = ZipReadBudget()
+        val xml = zipEntry(zipBytes, part, budget) ?: throw DocumentException("file is not a valid $part document")
         return xmlText(xml, paragraph, tag)
     }
 
     private fun pptxText(bytes: ByteArray): String {
-        val slides = zipEntries(bytes).filter { it.startsWith("ppt/slides/slide") && it.endsWith(".xml") }
+        val budget = ZipReadBudget()
+        val slides = zipEntries(bytes, budget).filter { it.startsWith("ppt/slides/slide") && it.endsWith(".xml") }
             .sortedWith(compareBy { it.substringAfterLast("slide").substringBefore(".xml").toIntOrNull() ?: 0 })
         if (slides.isEmpty()) throw DocumentException("no slides found")
         return slides.joinToString("\n\n") { slide ->
-            val xml = zipEntry(bytes, slide) ?: ""
+            val xml = zipEntry(bytes, slide, budget) ?: ""
             xmlText(xml, "a:p", "a:t")
         }
     }
 
     private fun xlsxText(bytes: ByteArray): String {
-        val shared = zipEntry(bytes, "xl/sharedStrings.xml")?.let { xml ->
+        val budget = ZipReadBudget()
+        val shared = zipEntry(bytes, "xl/sharedStrings.xml", budget)?.let { xml ->
             val out = StringBuilder()
             val parser = newParser(xml)
             var inSi = false
@@ -127,10 +155,10 @@ internal class ReadDocumentModule : ToolModule {
             }
             out.toString().split('\n').filter { it.isNotEmpty() }
         } ?: emptyList()
-        val sheets = zipEntries(bytes).filter { it.startsWith("xl/worksheets/sheet") && it.endsWith(".xml") }.sorted()
+        val sheets = zipEntries(bytes, budget).filter { it.startsWith("xl/worksheets/sheet") && it.endsWith(".xml") }.sorted()
         if (sheets.isEmpty()) throw DocumentException("no sheets found")
         return sheets.joinToString("\n\n") { sheet ->
-            val xml = zipEntry(bytes, sheet) ?: ""
+            val xml = zipEntry(bytes, sheet, budget) ?: ""
             val parser = newParser(xml)
             val row = StringBuilder()
             var cellType = ""
@@ -194,26 +222,30 @@ internal class ReadDocumentModule : ToolModule {
         return out.toString()
     }
 
-    private fun zipEntries(bytes: ByteArray): List<String> {
+    private fun zipEntries(bytes: ByteArray, budget: ZipReadBudget): List<String> {
         val names = ArrayList<String>()
         val zip = ZipInputStream(ByteArrayInputStream(bytes))
         while (true) {
             val entry = zip.nextEntry ?: break
             names += entry.name
+            budget.discard(zip)
             zip.closeEntry()
         }
         return names
     }
 
-    private fun zipEntry(bytes: ByteArray, name: String): String? {
+    private fun zipEntry(bytes: ByteArray, name: String, budget: ZipReadBudget): String? {
         val zip = ZipInputStream(ByteArrayInputStream(bytes))
         while (true) {
             val entry = zip.nextEntry ?: return null
             if (entry.name == name) {
-                val data = zip.readBytes()
+                val limit = minOf(MAX_ENTRY_BYTES, budget.remainingBytes())
+                val data = BoundedBytes.readLimited(zip, limit)
+                budget.add(data.size.toLong())
                 zip.closeEntry()
                 return String(data, Charsets.UTF_8)
             }
+            budget.discard(zip)
             zip.closeEntry()
         }
     }
@@ -259,7 +291,41 @@ internal class ReadDocumentModule : ToolModule {
         } finally { descriptor.close() }
     }
 
-    private companion object { const val PAGE_WINDOW = 5 }
+    /** Tracks cumulative archive data consumed by one Office document extraction. */
+    private class ZipReadBudget {
+        private var usedBytes = 0L
+
+        fun remainingBytes(): Long = MAX_TOTAL_BYTES - usedBytes
+
+        fun discard(input: InputStream) {
+            val buffer = ByteArray(8 * 1024)
+            var entryBytes = 0L
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) {
+                    usedBytes += entryBytes
+                    return
+                }
+                entryBytes += count
+                if (entryBytes > MAX_ENTRY_BYTES || usedBytes + entryBytes > MAX_TOTAL_BYTES) {
+                    throw DocumentException("document archive exceeds its safe size limit")
+                }
+            }
+        }
+
+        fun add(count: Long) {
+            usedBytes += count
+            if (usedBytes > MAX_TOTAL_BYTES) throw DocumentException("document contains too much compressed content to read safely")
+        }
+    }
+
+    private companion object {
+        const val PAGE_WINDOW = 5
+        /** Maximum uncompressed size accepted for any one document archive entry. */
+        const val MAX_ENTRY_BYTES = 8L * 1024 * 1024
+        /** Maximum combined uncompressed archive data read while extracting one document. */
+        const val MAX_TOTAL_BYTES = 32L * 1024 * 1024
+    }
 
     /** Best-effort extraction for PDFs with simple, uncompressed or Flate-compressed content streams. */
     private fun extractPdfTextLayer(bytes: ByteArray): String {
@@ -289,19 +355,22 @@ internal class ReadDocumentModule : ToolModule {
 
     private fun inflate(raw: ByteArray): ByteArray? {
         for (nowrap in booleanArrayOf(false, true)) {
+            val inflater = java.util.zip.Inflater(nowrap)
             try {
-                val inflater = java.util.zip.Inflater(nowrap)
                 inflater.setInput(raw)
-                val out = java.io.ByteArrayOutputStream(raw.size * 3)
+                val out = ByteArrayOutputStream(minOf(raw.size.toLong() * 3, 64L * 1024).toInt())
                 val buf = ByteArray(8192)
                 while (!inflater.finished()) {
                     val n = inflater.inflate(buf)
-                    if (n == 0 && inflater.needsInput()) break
+                    if (n == 0) break
+                    if (out.size().toLong() + n > MAX_ENTRY_BYTES) return null
                     out.write(buf, 0, n)
                 }
-                inflater.end()
                 if (out.size() > 0) return out.toByteArray()
             } catch (_: Exception) {
+                // Try the alternate zlib wrapper; malformed streams also fall through to the uncompressed fallback.
+            } finally {
+                inflater.end()
             }
         }
         // uncompressed content stream?

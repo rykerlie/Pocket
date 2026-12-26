@@ -5,6 +5,7 @@ import com.phoneuse.files.FileTools
 import com.phoneuse.model.ToolSpec
 import com.phoneuse.screen.CompressedScreen
 import kotlinx.serialization.json.JsonObject
+import okhttp3.OkHttpClient
 
 /**
  * A family of tools the agent can call: it declares their specs and runs their calls. The executor offers the
@@ -69,6 +70,8 @@ class ToolDeps internal constructor(
     val screen: ToolModule,
     /** The app context for a module that reads the phone itself; null in unit tests. */
     val context: Context?,
+    /** The app's shared client (AppGraph.http); null in unit tests. */
+    val http: OkHttpClient? = null,
     /** Whether the user's own words this run name both this recipient and exactly this text (see ToolExecutor.userFixedSend). */
     val userFixedSend: (to: String, body: String) -> Boolean = { _, _ -> false },
     /** Whether the user's own words this run ask to call this recipient (see ToolExecutor.userAskedCall). */

@@ -612,6 +612,7 @@ class AgentRunner(
                     screenshots = !textOnlyMode,
                     fixedSend = routine?.fixedSend,
                     appContext = context,
+                    http = http,
                     inlineRisk = settings.riskJudge.first(),
                     screenControl = screenControlEnabled,
                 ).also {

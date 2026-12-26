@@ -25,6 +25,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import okhttp3.OkHttpClient
 import kotlinx.serialization.json.JsonPrimitive
 import android.graphics.BitmapFactory
 import kotlin.coroutines.resume
@@ -148,6 +149,8 @@ class ToolExecutor(
     val fixedSend: FixedSend? = null,
     /** The app context, for modules that read the phone themselves (see [ToolDeps.context]); null in unit tests. */
     appContext: android.content.Context? = null,
+    /** The app's shared HTTP client for modules that make network requests. */
+    private val http: OkHttpClient? = null,
     /** Settings "AI 안전 검사": the acting model's inline risk declaration counts (see [RiskJudge]); false = keywords only. */
     private val inlineRisk: Boolean = false,
     /** Builds the run's tool modules; tests may add one (see [ToolRegistry] for adding a module for real). */
@@ -247,7 +250,7 @@ class ToolExecutor(
         ToolDeps(
             device, gate, confirming, files, memory, phone, messaging, routines, connectors,
             runTainted = { runThirdParty }, historyTainted = historyTainted,
-            screen = if (screenControl) ScreenModule() else ScreenGate(ScreenModule()), context = appContext,
+            screen = if (screenControl) ScreenModule() else ScreenGate(ScreenModule()), context = appContext, http = http,
             userFixedSend = ::userFixedSend,
             userAskedCall = ::userAskedCall, userAskedAlarm = ::userAskedAlarm, userAskedTimer = ::userAskedTimer,
             userGaveContact = ::userGaveContact,

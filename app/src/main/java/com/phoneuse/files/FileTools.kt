@@ -204,6 +204,9 @@ class FileTools(
 
     // --- helpers ---
 
+    /** [path] resolved and confined to the root; throws [FileToolException] when it is outside. */
+    fun fileForRead(path: String): File = resolve(path)
+
     private fun resolve(path: String): File {
         val p = path.trim()
         val rel = when {

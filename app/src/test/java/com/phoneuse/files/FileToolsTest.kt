@@ -45,6 +45,14 @@ class FileToolsTest {
         }
     }
 
+    @Test fun fileForReadUsesTheCanonicalRootBoundary() {
+        val inside = file("docs/readme.txt")
+        assertEquals(inside.canonicalFile, tools.fileForRead("docs/readme.txt"))
+        fails("outside the allowed root") { tools.fileForRead("../outside.txt") }
+        val outside = tmp.newFile("outside.txt")
+        fails("outside the allowed root") { tools.fileForRead(outside.absolutePath) }
+    }
+
     @Test fun listsFoldersFirstSorted() {
         file("b.txt"); file("a.txt"); File(root, "zdir").mkdirs(); File(root, "Adir").mkdirs()
         val lines = tools.listDir("").lines()
