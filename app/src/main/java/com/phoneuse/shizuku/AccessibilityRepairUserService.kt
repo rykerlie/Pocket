@@ -42,19 +42,33 @@ class AccessibilityRepairUserService() : IAccessibilityRepairService.Stub() {
         return process.exitValue() == 0
     }
 
-    private fun runtimeHealth(): AccessibilityRuntimeHealth = try {
-        val process = ProcessBuilder(
-            "/system/bin/sh", "-c", HEALTH_SCRIPT, "phoneuse-health",
-        ).redirectErrorStream(true).start()
+    private fun runtimeHealth(serviceComponent: String): AccessibilityRuntimeHealth {
+        val framework = runCommand(listOf("/system/bin/dumpsys", "accessibility"))
+        if (framework != null) {
+            val state = AccessibilityRuntimeHealth.fromAccessibilityDump(framework.first, serviceComponent)
+            if (state != AccessibilityRuntimeHealth.UNKNOWN) return state
+        }
+        val probe = runCommand(listOf("/system/bin/sh", "-c", HEALTH_SCRIPT, "phoneuse-health")) ?: return AccessibilityRuntimeHealth.UNKNOWN
+        return AccessibilityRuntimeHealth.fromShell(probe.first, probe.second)
+    }
+
+    /** Consume output concurrently so a verbose dumpsys cannot block on a full process pipe. */
+    private fun runCommand(command: List<String>): Pair<String, Int>? = try {
+        val process = ProcessBuilder(command).redirectErrorStream(true).start()
+        val output = StringBuffer()
+        val reader = Thread {
+            runCatching { process.inputStream.bufferedReader().useLines { lines -> lines.forEach { output.append(it).append('\n') } } }
+        }.apply { isDaemon = true; name = "PhoneUseAccessibilityProbe"; start() }
         if (!process.waitFor(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
             process.destroyForcibly()
-            AccessibilityRuntimeHealth.UNKNOWN
+            reader.join(500)
+            null
         } else {
-            val output = process.inputStream.bufferedReader().use { it.readText() }
-            AccessibilityRuntimeHealth.fromShell(output, process.exitValue())
+            reader.join(1_000)
+            output.toString() to process.exitValue()
         }
     } catch (_: Exception) {
-        AccessibilityRuntimeHealth.UNKNOWN
+        null
     }
 
     /** Force Android to unbind/rebind only OpenPhoneUse, leaving every other accessibility service enabled. */
@@ -88,7 +102,7 @@ class AccessibilityRepairUserService() : IAccessibilityRepairService.Stub() {
                             repair(serviceComponent)
                             consecutiveRuntimeFailures = 0
                         } else {
-                            when (runtimeHealth()) {
+                            when (runtimeHealth(serviceComponent)) {
                                 AccessibilityRuntimeHealth.HEALTHY -> consecutiveRuntimeFailures = 0
                                 AccessibilityRuntimeHealth.UNHEALTHY -> {
                                     consecutiveRuntimeFailures++

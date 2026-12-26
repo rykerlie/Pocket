@@ -4,6 +4,27 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AccessibilityRuntimeHealthTest {
+    @Test fun detectsTheComponentInTheFrameworkBoundServicesSectionOnly() {
+        val component = "com.phoneuse/com.phoneuse.service.PhoneUseAccessibilityService"
+        val bound = """
+            User state[0]:
+              mEnabledServices={com.phoneuse/com.phoneuse.service.PhoneUseAccessibilityService}
+              Bound services:
+                Service[label=OpenPhoneUse, id=com.phoneuse/.PhoneUseAccessibilityService]
+              Other services:
+                com.other/.OtherService
+        """.trimIndent()
+        val enabledButNotBound = """
+            User state[0]:
+              Bound services:
+              Enabled services:
+                Service[label=OpenPhoneUse, id=com.phoneuse/com.phoneuse.service.PhoneUseAccessibilityService]
+        """.trimIndent()
+        assertEquals(AccessibilityRuntimeHealth.HEALTHY, AccessibilityRuntimeHealth.fromAccessibilityDump(bound, component))
+        assertEquals(AccessibilityRuntimeHealth.UNHEALTHY, AccessibilityRuntimeHealth.fromAccessibilityDump(enabledButNotBound, component))
+        assertEquals(AccessibilityRuntimeHealth.UNKNOWN, AccessibilityRuntimeHealth.fromAccessibilityDump("not a dumpsys result", component))
+    }
+
     @Test fun acceptsOnlyAnExplicitHealthProbeResult() {
         assertEquals(AccessibilityRuntimeHealth.HEALTHY, AccessibilityRuntimeHealth.fromShell("Result: Bundle[{healthy=true}]", 0))
         assertEquals(AccessibilityRuntimeHealth.UNHEALTHY, AccessibilityRuntimeHealth.fromShell("Result: Bundle[{healthy=false}]", 0))
