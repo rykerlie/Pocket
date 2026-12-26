@@ -73,11 +73,13 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
      * drops the old connection on the same instance after the new one came up, which clears its connection id
      * and window token without any callback. Each attempt waits for a live connected instance (a new one may
      * still connect) and builds a fresh overlay on it. If the connection stays dead, the service is reported
-     * as off, so the app asks the user to switch it on again; nothing in the app can rebind it (switching our
-     * own component off and on makes Android drop the service from the enabled list).
+     * as unavailable. When Shizuku recovery is enabled, the caller keeps waiting while its monitor attempts
+     * to restore the live binding; the previous implementation gave up before that monitor could finish.
      */
     suspend fun engage(conversationId: Long, firstLine: String): Boolean = withContext(Dispatchers.Main.immediate) {
         if (overlay != null) return@withContext true
+        // Shizuku recovery can take several monitor intervals to detect a dead binding and rebind it.
+        // Keep waiting for Android to reconnect instead of immediately telling the user to re-enable it.
         for (attempt in 0 until ENGAGE_TRIES) {
             val service = awaitLiveService(if (attempt == 0) 0 else ENGAGE_WAIT_MS)
             if (service == null) {
@@ -171,7 +173,7 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
     }
 
     private companion object {
-        const val ENGAGE_TRIES = 3
+        const val ENGAGE_TRIES = 10
         const val ENGAGE_RETRY_MS = 300L
 
         /** How long a retry waits for a live connection (a toggled service reconnects within about 2 s). */

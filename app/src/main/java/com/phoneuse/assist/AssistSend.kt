@@ -80,7 +80,10 @@ class AssistSender(
 
     companion object {
         const val SETTLE_MS = 300L
-        val NO_SERVICE: String get() = tr("Please turn on the accessibility service", "접근성 서비스를 켜주세요")
+        val NO_SERVICE: String get() = tr(
+            "Accessibility is enabled, but its live connection is unavailable. If Shizuku recovery is on, it may still be reconnecting; please retry shortly.",
+            "접근성은 켜져 있지만 현재 연결이 끊겼어요. Shizuku 복구가 켜져 있다면 다시 연결 중일 수 있으니 잠시 후 다시 시도해 주세요.",
+        )
         val BUSY: String get() = tr("Already running. Send again when it's done", "이미 실행 중이에요. 끝난 뒤 다시 보내 주세요")
     }
 }

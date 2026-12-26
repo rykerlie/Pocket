@@ -536,11 +536,13 @@ private fun LiveAnswer(streaming: String, steps: List<StepLog>, searches: Int, d
             previousValue = value
         }
     }
-    val diagnosticContentVersion = diagnostics.sumOf { it.verbatim?.length ?: it.summary.length }
-    LaunchedEffect(streaming.length, steps.size, searches, diagnostics.size, diagnosticContentVersion, streamTruncated, followLiveTail) {
+    // The diagnostics pane owns its own scroll position; tying the parent scroll to every trace delta caused
+    // both nested scroll containers to animate at once and visibly jump.
+    LaunchedEffect(streaming.length, steps.size, searches, streamTruncated, followLiveTail) {
         if (followLiveTail) {
+            kotlinx.coroutines.delay(180)
             withFrameNanos { }
-            liveScroll.animateScrollTo(liveScroll.maxValue)
+            liveScroll.animateScrollTo(liveScroll.maxValue, animationSpec = tween(260))
         }
     }
     val shape = RoundedCornerShape(14.dp)
@@ -611,6 +613,7 @@ private fun LiveAnswer(streaming: String, steps: List<StepLog>, searches: Int, d
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DeveloperDiagnosticsBox(entries: List<DeveloperDiagnostic>, onFollowLatestChanged: (Boolean) -> Unit) {
     var verbatim by rememberSaveable { mutableStateOf(false) }
@@ -634,8 +637,9 @@ private fun DeveloperDiagnosticsBox(entries: List<DeveloperDiagnostic>, onFollow
     val diagnosticContentVersion = entries.sumOf { it.verbatim?.length ?: it.summary.length }
     LaunchedEffect(entries.size, diagnosticContentVersion, verbatim, followDiagnosticTail) {
         if (followDiagnosticTail) {
+            kotlinx.coroutines.delay(180)
             withFrameNanos { }
-            scroll.animateScrollTo(scroll.maxValue)
+            scroll.animateScrollTo(scroll.maxValue, animationSpec = tween(260))
         }
     }
     val context = LocalContext.current
@@ -653,30 +657,24 @@ private fun DeveloperDiagnosticsBox(entries: List<DeveloperDiagnostic>, onFollow
         Modifier.fillMaxWidth().clip(shape).background(pu.liveBg.copy(alpha = 0.88f)).border(1.dp, pu.liveBorder, shape)
             .copyOnLongPress { diagnosticCopyText(entries, verbatim) }.padding(9.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(
                 tr("Developer diagnostics · UI only", "개발자 진단 · 화면 전용"),
-                Modifier.weight(1f), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = pu.liveText,
+                Modifier.fillMaxWidth(), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = pu.liveText,
             )
             DiagnosticModeButton(tr("Summary", "요약"), selected = !verbatim) { verbatim = false }
-            Spacer(Modifier.width(5.dp))
             DiagnosticModeButton(tr("Verbatim", "원문"), selected = verbatim) { verbatim = true }
-            Spacer(Modifier.width(5.dp))
             DiagnosticModeButton(tr("Copy log", "로그 복사"), selected = false) {
                 copyToClipboard(context, diagnosticCopyText(entries, verbatim))
             }
-            Spacer(Modifier.width(5.dp))
             DiagnosticModeButton(tr("Save file", "파일 저장"), selected = false) {
-                // Export timing/summary lines only; raw prompts, screen text and tool payloads may contain private data.
-                pendingExport = buildString {
-                    appendLine("PhoneUse task diagnostics")
-                    appendLine("Timing summaries only; raw prompts, screen contents, and tool payloads are excluded.")
-                    entries.forEach { appendLine(it.summary) }
-                }
+                // Verbatim is intentional: this export preserves the complete trace, not only timing summaries.
+                pendingExport = "VERBATIM DIAGNOSTICS — may contain prompts, screen text, and tool arguments. Review before sharing.\n\n" +
+                    diagnosticCopyText(entries, true)
                 saveDiagnostics.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_TITLE, "phoneuse-task-diagnostics.txt")
+                    putExtra(Intent.EXTRA_TITLE, "phoneuse-task-diagnostics-verbatim.txt")
                 })
             }
             if (!followDiagnosticTail) {
@@ -706,7 +704,7 @@ private fun DeveloperDiagnosticsBox(entries: List<DeveloperDiagnostic>, onFollow
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Text(diagnosticKindLabel(entry.kind), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = pu.liveText)
-                    Text(line, fontSize = 10.5.sp, lineHeight = 14.sp, color = pu.text2, fontFamily = FontFamily.Monospace)
+                    Text(line, Modifier.fillMaxWidth(), fontSize = 10.5.sp, lineHeight = 14.sp, color = pu.text2, fontFamily = FontFamily.Monospace, softWrap = true)
                 }
             }
         }

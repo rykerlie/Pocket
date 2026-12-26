@@ -84,8 +84,8 @@ jobs:
           DIAGNOSTIC="$(printf '%s' "$VERIFY_OUTPUT" | tr '\n' ' ' | cut -c1-500)"
           echo "::notice title=APK checks::package=$PACKAGE; versionCode=$VERSION_CODE; versionName=$VERSION; signer SHA-256=$CERT; $DIAGNOSTIC"
           test "$PACKAGE" = 'com.phoneuse'
-          test "$VERSION_CODE" = '38'
-          test "$VERSION" = '0.0.38'
+          test "$VERSION_CODE" = '39'
+          test "$VERSION" = '0.0.39'
           test "$CERT" = '51976ef1e91f699cf39639ace8bbe9e9757fdc4e04139c5ebe28bc469f54f70d'
 
       - name: Publish direct APK download
@@ -94,22 +94,22 @@ jobs:
         shell: bash
         run: |
           APK='app/build/outputs/apk/debug/app-debug.apk'
-          RELEASE_APK='OpenPhoneUse-task-diagnostics-v0.0.38.apk'
+          RELEASE_APK='OpenPhoneUse-accessibility-recovery-diagnostics-v0.0.39.apk'
           cp "$APK" "$RELEASE_APK"
-          if gh release view v0.0.38 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload v0.0.38 "$RELEASE_APK" --repo "$GITHUB_REPOSITORY"
+          if gh release view v0.0.39 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload v0.0.39 "$RELEASE_APK" --repo "$GITHUB_REPOSITORY"
           else
-            gh release create v0.0.38 "$RELEASE_APK" \
+            gh release create v0.0.39 "$RELEASE_APK" \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title 'OpenPhoneUse 0.0.38' \
-              --notes 'Version 0.0.38 adds a downloadable, privacy-conscious developer diagnostics file with whole-task wall time and timing summaries. Payments and deletions always require approval; additional risk categories are controlled by the in-app setting.'
+              --title 'OpenPhoneUse 0.0.39' \
+              --notes 'Version 0.0.39 waits longer for Shizuku accessibility recovery before declaring the live service unavailable, uses clearer connection status text, and exports complete verbatim diagnostics. Payments and deletions always require approval; additional risk categories are controlled by the in-app setting.'
           fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OpenPhoneUse-task-diagnostics-v0.0.38
+          name: OpenPhoneUse-accessibility-recovery-diagnostics-v0.0.39
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
