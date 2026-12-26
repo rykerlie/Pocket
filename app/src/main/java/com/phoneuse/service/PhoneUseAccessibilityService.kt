@@ -35,6 +35,11 @@ class PhoneUseAccessibilityService : AccessibilityService() {
     val idleWaiter = IdleWaiter { SystemClock.uptimeMillis() }
     private var debugReceiver: BroadcastReceiver? = null
     private val probes by lazy { DebugProbes(this) }
+    private val transientUiMessages = com.phoneuse.screen.TransientUiMessages()
+
+    /** Recent Toast/announcement text for [packageName], retained briefly so the model can inspect it after it vanishes. */
+    internal fun recentTransientMessages(packageName: String?): List<String> =
+        transientUiMessages.recent(packageName, SystemClock.uptimeMillis())
 
     /** Routine device triggers live here: this service stays alive, so its receivers keep arriving. */
     private var routineWatcher: RoutineDeviceWatcher? = null
@@ -98,6 +103,15 @@ class PhoneUseAccessibilityService : AccessibilityService() {
         val type = e.eventType
         if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED || type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             refreshIgnoredWindows()
+        }
+        val className = e.className?.toString().orEmpty()
+        val isToastWindow = className.contains("Toast", ignoreCase = true) || className.contains("Snackbar", ignoreCase = true)
+        val messageEvent = type == AccessibilityEvent.TYPE_ANNOUNCEMENT ||
+            ((type == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) && isToastWindow)
+        if (messageEvent && e.packageName?.toString() != packageName) {
+            e.text.forEach { transientUiMessages.add(e.packageName?.toString(), it, SystemClock.uptimeMillis()) }
+            e.contentDescription?.let { transientUiMessages.add(e.packageName?.toString(), it, SystemClock.uptimeMillis()) }
         }
         // IdleWaiter keeps only the event types that mean the app's screen changed.
         idleWaiter.onEvent(e.packageName, type, e.windowId, e.className)

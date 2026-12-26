@@ -100,6 +100,8 @@ data class ScreenSnapshot(
     val activeIsSystem: Boolean = false,
     /** The read stopped early (its time ran out or the tree was huge): later parts of the tree are missing. */
     val truncated: Boolean = false,
+    /** Recent short-lived accessibility announcements (Toast/validation messages), keyed to this screen's app. */
+    val transientMessages: List<String> = emptyList(),
 ) {
     /** The roots of application windows (not system UI). */
     val appRoots: List<UiNode> get() = roots.filter { it.windowId !in systemWindowIds }

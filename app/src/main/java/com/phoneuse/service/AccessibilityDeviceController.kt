@@ -130,7 +130,9 @@ class AccessibilityDeviceController(
             shown.addFirst(read)
             while (shown.size > SHOWN_KEPT) shown.removeLast()
         }
-        return read.snap
+        return read.snap.copy(
+            transientMessages = s.recentTransientMessages(read.snap.packageName),
+        )
     }
 
     /**

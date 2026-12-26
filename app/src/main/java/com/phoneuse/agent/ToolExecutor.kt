@@ -664,9 +664,13 @@ class ToolExecutor(
                 val failures = (textOnlyFailedIndices[failureKey] ?: 0) + 1
                 textOnlyFailedIndices[failureKey] = failures
                 val retryHint = if (failures >= 2) " This index has failed twice; you must choose a different index." else " Try a different element, scroll, or wait."
-                return "Action $tool [$index] had no effect. Screen unchanged.$retryHint"
+                val transient = after.transientMessages.takeLast(3).joinToString("; ").take(360)
+                val feedback = transient.takeIf { it.isNotBlank() }?.let { " Recent transient message: $it." }.orEmpty()
+                return "Action $tool [$index] had no effect. Screen unchanged.$feedback$retryHint"
             }
             textOnlyFailedIndices.remove(failureKey)
+            val transient = after.transientMessages.takeLast(3).joinToString("; ").take(360)
+            if (transient.isNotBlank()) return "OK. Recent transient message: $transient"
         }
         return verificationCounts?.let { "OK\n$it" } ?: "OK"
     }
@@ -1497,7 +1501,7 @@ class ToolExecutor(
         }
         val unified = CompressedScreen(out.toString(), nodes, labels, visible.packageName, full, visible.displayWidth,
             visible.displayHeight, visible.density, captureBlocked = visible.captureBlocked,
-            ownAppInFront = visible.ownAppInFront, uiElements = elements)
+            ownAppInFront = visible.ownAppInFront, uiElements = elements, transientMessages = visible.transientMessages)
         read.screen = unified
         read.textOnlyPrepared = true
         return unified

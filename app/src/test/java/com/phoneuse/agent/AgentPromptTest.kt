@@ -108,6 +108,8 @@ class AgentPromptTest {
         assertTrue("unified, zero-based" in prompt)
         assertTrue("Every OCR row is tappable by its index" in prompt)
         assertTrue("NEVER output x,y coordinates" in prompt)
+        assertTrue("recent transient app messages" in prompt)
+        assertTrue("do not keep tapping the same control" in prompt)
     }
 
     @Test fun assistantPersonaAndAnswerQuality() {

@@ -1732,6 +1732,17 @@ class ToolExecutorTest {
         assertTrue(dev.calls.none { it.startsWith("tap(") || it.startsWith("scroll(") || it.startsWith("setText(") })
     }
 
+    @Test fun textOnlyNoEffectFeedbackIncludesTransientToastText() = runTest {
+        val page = snap("Wireless debugging").copy(transientMessages = listOf("Connect to a Wi-Fi network"))
+        val dev = FakeDeviceController(listOf(page))
+        val ex = ToolExecutor(dev, FakeUserGate(), screenshots = false)
+        val seen = ex.observe()
+        assertTrue(seen.output, seen.output.contains("Recent transient app messages"))
+        val result = ex.execute(call("tap", """{"index":0}"""), seen.screen)
+        assertTrue(result.output, result.output.contains("Recent transient message: Connect to a Wi-Fi network"))
+        assertNull(result.screenshot)
+    }
+
     @Test fun textOnlyTypesIntoIndexedEditTextAndScrollsIndexedContainer() = runTest {
         val field = UiNode(0, listOf(0), "android.widget.EditText", null, null, "Search", null,
             Bounds(100, 100, 400, 180), editable = true, focused = true)

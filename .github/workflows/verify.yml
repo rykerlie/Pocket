@@ -49,8 +49,10 @@ jobs:
             --tests 'com.phoneuse.agent.ToolSpecsPinTest' \
             --tests 'com.phoneuse.agent.ToolExecutorTest.textOnlySettingKeepsScreenshotsOut' \
             --tests 'com.phoneuse.agent.TextOnlyElementAssemblerTest' \
+            --tests 'com.phoneuse.screen.TransientUiMessagesTest' \
             --tests 'com.phoneuse.agent.ToolExecutorTest.textOnlyRejectsCoordinateTapAndScrollWithoutIndex' \
             --tests 'com.phoneuse.agent.ToolExecutorTest.textOnlyTypesIntoIndexedEditTextAndScrollsIndexedContainer' \
+            --tests 'com.phoneuse.agent.ToolExecutorTest.textOnlyNoEffectFeedbackIncludesTransientToastText' \
             --tests 'com.phoneuse.agent.AgentLoopTest.textOnlyNeverAttachesScreenImageAndSendsRecentActionFeedbackAsText' \
             --tests 'com.phoneuse.app.AgentEventReducerTest' \
             --tests 'com.phoneuse.ui.chat.DeveloperDiagnosticsTest' \
