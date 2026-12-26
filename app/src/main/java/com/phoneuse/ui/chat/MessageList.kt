@@ -4,6 +4,9 @@ import com.phoneuse.i18n.tr
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
@@ -636,6 +639,15 @@ private fun DeveloperDiagnosticsBox(entries: List<DeveloperDiagnostic>, onFollow
         }
     }
     val context = LocalContext.current
+    var pendingExport by remember { mutableStateOf("") }
+    val saveDiagnostics = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val uri = result.data?.data
+        if (result.resultCode == android.app.Activity.RESULT_OK && uri != null) {
+            runCatching { context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(pendingExport) } }
+                .onSuccess { Toast.makeText(context, tr("Diagnostics file saved", "진단 파일 저장됨"), Toast.LENGTH_SHORT).show() }
+                .onFailure { Toast.makeText(context, tr("Could not save diagnostics file", "진단 파일을 저장할 수 없음"), Toast.LENGTH_SHORT).show() }
+        }
+    }
     val shape = RoundedCornerShape(10.dp)
     Column(
         Modifier.fillMaxWidth().clip(shape).background(pu.liveBg.copy(alpha = 0.88f)).border(1.dp, pu.liveBorder, shape)
@@ -652,6 +664,20 @@ private fun DeveloperDiagnosticsBox(entries: List<DeveloperDiagnostic>, onFollow
             Spacer(Modifier.width(5.dp))
             DiagnosticModeButton(tr("Copy log", "로그 복사"), selected = false) {
                 copyToClipboard(context, diagnosticCopyText(entries, verbatim))
+            }
+            Spacer(Modifier.width(5.dp))
+            DiagnosticModeButton(tr("Save file", "파일 저장"), selected = false) {
+                // Export timing/summary lines only; raw prompts, screen text and tool payloads may contain private data.
+                pendingExport = buildString {
+                    appendLine("PhoneUse task diagnostics")
+                    appendLine("Timing summaries only; raw prompts, screen contents, and tool payloads are excluded.")
+                    entries.forEach { appendLine(it.summary) }
+                }
+                saveDiagnostics.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TITLE, "phoneuse-task-diagnostics.txt")
+                })
             }
             if (!followDiagnosticTail) {
                 Spacer(Modifier.width(5.dp))

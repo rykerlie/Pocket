@@ -400,9 +400,17 @@ class AgentRunner(
         // while this cleanup sat at the end of the very large body, so nothing was saved, the chat never came
         // back and the running-task notification stayed.
         val st = RunState()
+        val taskStartedNs = System.nanoTime()
         try {
             runBody(st, conversationId, text, source, overlay, attachments, routine, suggested)
         } finally {
+            val taskElapsedMs = (System.nanoTime() - taskStartedNs) / 1_000_000
+            if (st.developerDiagnostics) {
+                val taskSummary = "Full task · ${taskElapsedMs}ms wall time (includes setup, screenshot/model/tool work, and finish)"
+                Log.i(TAG, taskSummary)
+                overlay.addDebugLine(taskSummary)
+                publishDiagnostic(taskSummary)
+            }
             st.watcher?.cancel()
             val runJob = currentCoroutineContext().job
             withContext(NonCancellable) {
@@ -435,6 +443,7 @@ class AgentRunner(
         // Read once: getters in this very large method trip a D8 register bug (VerifyError on device).
         val msg = RunMessages()
         val developerDiagnostics = settings.developerDiagnostics.first()
+        st.developerDiagnostics = developerDiagnostics
         val screenControlEnabled = screenAllowed && settings.screenControl.first()
         val textOnlyMode = settings.screenContent.first() == ScreenContent.TEXT_ONLY
         _liveSteps.value = emptyList()
@@ -811,6 +820,7 @@ class AgentRunner(
 
     /** One run's state, filled in by [runBody] and read by run()'s end; fields, not locals of the very large body. */
     private class RunState {
+        @Volatile var developerDiagnostics = false
         @Volatile var cancelled = false
         @Volatile var conversation: Long? = null
         // The assistant reply stored when the run ends; null stores nothing.
