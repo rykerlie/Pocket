@@ -354,7 +354,7 @@ fun SettingsScreen(
                 )
                 SwitchRow(
                     tr("Shizuku Accessibility recovery", "Shizuku 접근성 복구"),
-                    tr("Optional automatic recovery. While enabled and Shizuku is running with permission, OpenPhoneUse is automatically added back if Android disables it. Turn this off before intentionally disabling Accessibility.", "Optional automatic recovery. While enabled and Shizuku is running with permission, OpenPhoneUse is automatically added back if Android disables it. Turn this off before intentionally disabling Accessibility."),
+                    tr("Optional automatic recovery. While enabled and Shizuku is running with permission, OpenPhoneUse is restored if Android removes it and its accessibility connection is periodically checked. If the connection breaks, only OpenPhoneUse is restarted; other enabled accessibility services are preserved. Turn this off before intentionally disabling Accessibility.", "Optional automatic recovery. While enabled and Shizuku is running with permission, OpenPhoneUse is restored if Android removes it and its accessibility connection is periodically checked. If the connection breaks, only OpenPhoneUse is restarted; other enabled accessibility services are preserved. Turn this off before intentionally disabling Accessibility."),
                     shizukuRecovery,
                 ) { enabled ->
                     if (enabled && !accessibilityOn) {

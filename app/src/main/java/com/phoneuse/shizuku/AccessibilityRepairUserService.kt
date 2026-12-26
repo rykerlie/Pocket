@@ -5,7 +5,7 @@ import androidx.annotation.Keep
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Runs only after the user enables recovery, grants Shizuku, and taps Restore. */
+/** Runs as a Shizuku user service only while the user has opted in and granted permission. */
 @Keep
 class AccessibilityRepairUserService() : IAccessibilityRepairService.Stub() {
     private val monitoring = AtomicBoolean(false)
@@ -42,16 +42,70 @@ class AccessibilityRepairUserService() : IAccessibilityRepairService.Stub() {
         return process.exitValue() == 0
     }
 
+    private fun runtimeHealth(): AccessibilityRuntimeHealth = try {
+        val process = ProcessBuilder(
+            "/system/bin/sh", "-c", HEALTH_SCRIPT, "phoneuse-health",
+        ).redirectErrorStream(true).start()
+        if (!process.waitFor(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            AccessibilityRuntimeHealth.UNKNOWN
+        } else {
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            AccessibilityRuntimeHealth.fromShell(output, process.exitValue())
+        }
+    } catch (_: Exception) {
+        AccessibilityRuntimeHealth.UNKNOWN
+    }
+
+    /** Force Android to unbind/rebind only OpenPhoneUse, leaving every other accessibility service enabled. */
+    private fun forceRebind(serviceComponent: String): String {
+        if (!COMPONENT.matches(serviceComponent)) return "ERROR: Invalid accessibility service component."
+        return try {
+            val process = ProcessBuilder(
+                "/system/bin/sh", "-c", REBIND_SCRIPT, "phoneuse-rebind", serviceComponent,
+            ).redirectErrorStream(true).start()
+            if (!process.waitFor(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+                return "ERROR: Accessibility rebind timed out."
+            }
+            val output = process.inputStream.bufferedReader().use { it.readText().trim() }
+            if (process.exitValue() == 0) "REBOUND: $output" else "ERROR: ${output.ifBlank { "Could not restart the accessibility binding." }}"
+        } catch (e: Exception) {
+            "ERROR: ${e.message ?: "Could not restart accessibility."}"
+        }
+    }
+
     override fun startMonitoring(serviceComponent: String): String {
         if (!COMPONENT.matches(serviceComponent)) return "ERROR: Invalid accessibility service component."
         if (monitoring.compareAndSet(false, true)) {
             monitorThread = Thread {
+                var consecutiveRuntimeFailures = 0
+                var lastRebindAt = 0L
                 while (monitoring.get()) {
-                    // Only write the setting after detecting the component is absent.
                     runCatching {
-                        if (!isEnabled(serviceComponent)) repair(serviceComponent)
+                        if (!isEnabled(serviceComponent)) {
+                            // The secure setting was removed or globally disabled: restore the component, preserving others.
+                            repair(serviceComponent)
+                            consecutiveRuntimeFailures = 0
+                        } else {
+                            when (runtimeHealth()) {
+                                AccessibilityRuntimeHealth.HEALTHY -> consecutiveRuntimeFailures = 0
+                                AccessibilityRuntimeHealth.UNHEALTHY -> {
+                                    consecutiveRuntimeFailures++
+                                    val now = System.currentTimeMillis()
+                                    if (consecutiveRuntimeFailures >= RUNTIME_FAILURES_BEFORE_REBIND &&
+                                        now - lastRebindAt >= REBIND_COOLDOWN_MS
+                                    ) {
+                                        forceRebind(serviceComponent)
+                                        lastRebindAt = now
+                                        consecutiveRuntimeFailures = 0
+                                    }
+                                }
+                                AccessibilityRuntimeHealth.UNKNOWN -> consecutiveRuntimeFailures = 0
+                            }
+                        }
                     }
-                    try { Thread.sleep(2_000) } catch (_: InterruptedException) { break }
+                    try { Thread.sleep(MONITOR_INTERVAL_MS) } catch (_: InterruptedException) { break }
                 }
             }.apply { name = "PhoneUseAccessibilityRecovery"; isDaemon = true; start() }
         }
@@ -73,6 +127,40 @@ class AccessibilityRepairUserService() : IAccessibilityRepairService.Stub() {
     private companion object {
         val COMPONENT = Regex("^[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+$")
         const val COMMAND_TIMEOUT_SECONDS = 8L
+        const val MONITOR_INTERVAL_MS = 2_000L
+        const val RUNTIME_FAILURES_BEFORE_REBIND = 3
+        const val REBIND_COOLDOWN_MS = 30_000L
+        val HEALTH_SCRIPT = """
+            result=__DOLLAR__(content call --user current --uri content://com.phoneuse.accessibilityhealth --method health 2>/dev/null) || exit 2
+            case "__DOLLAR__result" in
+              *healthy=true*) printf 'healthy=true'; exit 0 ;;
+              *healthy=false*) printf 'healthy=false'; exit 0 ;;
+              *) exit 2 ;;
+            esac
+        """.trimIndent().replace("__DOLLAR__", "$")
+        val REBIND_SCRIPT = """
+            target="__DOLLAR__1"
+            current=__DOLLAR__(settings --user current get secure enabled_accessibility_services 2>/dev/null) || { printf 'Could not read enabled services; nothing changed.'; exit 12; }
+            enabled=__DOLLAR__(settings --user current get secure accessibility_enabled 2>/dev/null) || exit 13
+            [ "__DOLLAR__enabled" = "1" ] || { printf 'Accessibility is globally disabled; preserving that choice.'; exit 14; }
+            case ":__DOLLAR__current:" in *":__DOLLAR__target:"*) ;; *) printf 'Target service is no longer enabled.'; exit 15 ;; esac
+            others=""
+            old_ifs=__DOLLAR__IFS
+            IFS=:
+            for service in __DOLLAR__current; do
+              [ -n "__DOLLAR__service" ] || continue
+              [ "__DOLLAR__service" = "__DOLLAR__target" ] && continue
+              if [ -n "__DOLLAR__others" ]; then others="__DOLLAR__others:__DOLLAR__service"; else others="__DOLLAR__service"; fi
+            done
+            IFS=__DOLLAR__old_ifs
+            settings --user current put secure enabled_accessibility_services "__DOLLAR__others" >/dev/null || exit 16
+            sleep 1
+            if [ -n "__DOLLAR__others" ]; then updated="__DOLLAR__others:__DOLLAR__target"; else updated="__DOLLAR__target"; fi
+            settings --user current put secure enabled_accessibility_services "__DOLLAR__updated" >/dev/null || exit 17
+            settings --user current put secure accessibility_enabled 1 >/dev/null || exit 18
+            verify=__DOLLAR__(settings --user current get secure enabled_accessibility_services 2>/dev/null) || exit 19
+            case ":__DOLLAR__verify:" in *":__DOLLAR__target:"*) printf 'Accessibility binding restarted; other enabled services preserved.' ;; *) printf 'Could not verify the service was re-enabled.'; exit 20 ;; esac
+        """.trimIndent().replace("__DOLLAR__", "$")
         val CHECK_SCRIPT = """
             current=__DOLLAR__(settings --user current get secure enabled_accessibility_services 2>/dev/null) || exit 2
             enabled=__DOLLAR__(settings --user current get secure accessibility_enabled 2>/dev/null) || exit 2

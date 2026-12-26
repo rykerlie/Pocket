@@ -89,6 +89,13 @@ class PhoneUseAccessibilityService : AccessibilityService() {
         false
     }
 
+    /** A real framework round-trip, not just the locally cached serviceInfo flag. */
+    internal fun runtimeHealthProbe(): Boolean = try {
+        serviceInfo != null && windows != null
+    } catch (_: RuntimeException) {
+        false
+    }
+
     /**
      * This instance's connection is gone for good (see [isConnectionLive]): the service counts as off, so the app
      * asks the user to switch it on again, which binds it afresh.

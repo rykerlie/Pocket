@@ -80,6 +80,12 @@
             android:multiprocess="false"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
+        <provider
+            android:name=".service.AccessibilityHealthProvider"
+            android:authorities="${applicationId}.accessibilityhealth"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+
         <activity
             android:name=".ui.MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode|fontScale"

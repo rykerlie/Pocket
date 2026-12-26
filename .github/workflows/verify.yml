@@ -44,6 +44,7 @@ jobs:
           ./gradlew testDebugUnitTest \
             --tests 'com.phoneuse.agent.AgentPromptTest' \
             --tests 'com.phoneuse.app.ShizukuAccessibilityRecoverySettingsTest' \
+            --tests 'com.phoneuse.shizuku.AccessibilityRuntimeHealthTest' \
             --tests 'com.phoneuse.model.ChatCompletionsClientTest' \
             --tests 'com.phoneuse.agent.ScreenGridTest' \
             --tests 'com.phoneuse.agent.ToolSpecsPinTest' \
