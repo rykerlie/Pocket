@@ -1499,6 +1499,10 @@ class ToolExecutor(
                 .append(" scrollable=").append(e.scrollable)
             out.append(" source=").append(e.source.name)
         }
+        if (visible.transientMessages.isNotEmpty()) {
+            out.append("\nRecent transient app messages (may disappear quickly):")
+            visible.transientMessages.forEach { out.append("\n- ").append(it) }
+        }
         val unified = CompressedScreen(out.toString(), nodes, labels, visible.packageName, full, visible.displayWidth,
             visible.displayHeight, visible.density, captureBlocked = visible.captureBlocked,
             ownAppInFront = visible.ownAppInFront, uiElements = elements, transientMessages = visible.transientMessages)
