@@ -103,7 +103,7 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
               --title 'OpenPhoneUse 0.0.37' \
-              --notes 'Version 0.0.37 checks Android's bound accessibility services (not only the enabled toggle) and retries a targeted OpenPhoneUse rebind when it is disconnected. Other enabled services are preserved. Payments and deletions always require approval; additional risk categories are controlled by the in-app setting.'
+              --notes 'Version 0.0.37 checks the bound accessibility services reported by Android, not just the enabled toggle, and retries a targeted OpenPhoneUse rebind when disconnected. Other enabled services are preserved. Payments and deletions always require approval; additional risk categories are controlled by the in-app setting.'
           fi
 
       - name: Upload APK artifact
