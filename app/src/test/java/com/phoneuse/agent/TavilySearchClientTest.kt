@@ -1,6 +1,5 @@
 package com.phoneuse.agent
 
-import com.phoneuse.model.ToolResult
 import com.phoneuse.screen.CompressedScreen
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.runBlocking

@@ -3,7 +3,6 @@ package com.phoneuse.agent
 import com.phoneuse.files.ExifInfo
 import com.phoneuse.files.ExifReader
 import com.phoneuse.files.FileTools
-import com.phoneuse.model.ToolResult
 import com.phoneuse.screen.CompressedScreen
 import java.io.ByteArrayInputStream
 import java.io.File
