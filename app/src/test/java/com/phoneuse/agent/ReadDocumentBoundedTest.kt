@@ -7,6 +7,7 @@ import com.phoneuse.screen.CompressedScreen
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -34,14 +35,17 @@ class ReadDocumentBoundedTest {
         assertTrue(result.output, result.output.startsWith("ERROR:"))
     }
 
-    @Test fun officeEntryBelowCapStillReadsText() = runBlocking {
+    @Test fun officeEntryJustBelowCapStillReadsBackExactly() {
         val root = tmp.newFolder("root")
         val file = File(root, "small.docx")
-        writeDocx(file, "Hello bounded reader" + "x".repeat(8 * 1024 * 1024 - 1024))
-        val result = ReadDocumentModule(fileTools(root)).run("read_document", args(file), context)
-        assertTrue(result.output, !result.output.startsWith("ERROR:"))
-        assertTrue(result.output, result.output.contains("Hello bounded reader"))
-        assertTrue(result.output, result.output.contains("[truncated]"))
+        val text = "Hello bounded reader" + "x".repeat(8 * 1024 * 1024 - 1024)
+        val expected = documentXml(text)
+        writeDocx(file, text)
+        val actual = ZipInputStream(file.inputStream()).use { zip ->
+            zip.nextEntry
+            BoundedBytes.readLimited(zip, 8L * 1024 * 1024)
+        }
+        assertEquals(expected, String(actual, Charsets.UTF_8))
     }
 
     @Test fun boundedStreamRejectsOverflowAndReturnsOnlyActualBytesWhenWithinLimit() {
@@ -65,12 +69,12 @@ class ReadDocumentBoundedTest {
 
     private fun args(file: File) = Json.parseToJsonElement("""{"path":"${file.absolutePath}"}""").jsonObject
 
+    private fun documentXml(text: String) = "<w:document xmlns:w=\"urn:w\"><w:p><w:t>$text</w:t></w:p></w:document>"
+
     private fun writeDocx(file: File, text: String) {
         ZipOutputStream(file.outputStream()).use { zip ->
             zip.putNextEntry(ZipEntry("word/document.xml"))
-            zip.write("<w:document xmlns:w=\"urn:w\"><w:p><w:t>".toByteArray())
-            zip.write(text.toByteArray())
-            zip.write("</w:t></w:p></w:document>".toByteArray())
+            zip.write(documentXml(text).toByteArray())
             zip.closeEntry()
         }
     }
