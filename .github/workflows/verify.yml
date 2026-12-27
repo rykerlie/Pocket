@@ -59,6 +59,9 @@ jobs:
             --tests 'com.phoneuse.ui.chat.DeveloperDiagnosticsTest' \
             --tests 'com.phoneuse.app.ChatUserGateTest' \
             --tests 'com.phoneuse.app.LiveTextLimitTest' \
+            --tests 'com.phoneuse.app.AccessibilityReconnectTest' \
+            --tests 'com.phoneuse.agent.ReadDocumentBoundedTest' \
+            --tests 'com.phoneuse.agent.TavilySearchClientTest' \
             --tests 'com.phoneuse.ui.chat.ChatViewModelTest' \
             --no-daemon --max-workers=1 --stacktrace 2>&1 | tee /tmp/gradle-test.log
       - name: Build debug APK

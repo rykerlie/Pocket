@@ -445,13 +445,14 @@ class AgentRunner(
         val developerDiagnostics = settings.developerDiagnostics.first()
         st.developerDiagnostics = developerDiagnostics
         val screenControlEnabled = screenAllowed && settings.screenControl.first()
+        val recoveryEnabled = settings.shizukuAccessibilityRecovery.first()
         val textOnlyMode = settings.screenContent.first() == ScreenContent.TEXT_ONLY
         _liveSteps.value = emptyList()
         _liveSearches.value = 0
         _diagnostics.value = emptyList()
         streamingDiagnosticIndex = null
 
-        // Shows the overlay; from then on, losing the accessibility service cancels the run as a failure.
+        // Shows the overlay; a brief lost binding gets a reconnection window before the run is failed.
         suspend fun engage(): Boolean {
             if (overlay.active) return true
             val id = st.conversation ?: return false
@@ -460,6 +461,21 @@ class AgentRunner(
             awake.hold(wakeUp = source != Source.ROUTINE)
             st.watcher = scope.launch {
                 PhoneUseAccessibilityService.connected.first { !it }
+                val disconnectedAt = System.nanoTime()
+                // Shizuku recovery deliberately unbinds this service briefly; don't cancel a task for that transition.
+                val waitMs = if (recoveryEnabled) ACCESSIBILITY_RECOVERY_WAIT_MS else ACCESSIBILITY_RECONNECT_GRACE_MS
+                val reconnected = awaitAccessibilityReconnect(PhoneUseAccessibilityService.connected, waitMs)
+                if (reconnected) {
+                    overlay.releaseNow()
+                    val recoveredMs = (System.nanoTime() - disconnectedAt) / 1_000_000
+                    val line = "Accessibility connection recovered · ${recoveredMs}ms"
+                    if (developerDiagnostics) {
+                        Log.i(TAG, line)
+                        overlay.addDebugLine(line)
+                        publishDiagnostic(line)
+                    }
+                    if (engage()) return@launch
+                }
                 st.serviceLost.set(true)
                 st.runJob?.cancel()
             }
@@ -1119,12 +1135,17 @@ class AgentRunner(
 
     private companion object {
         const val TAG = "PhoneUse"
+        const val ACCESSIBILITY_RECOVERY_WAIT_MS = 25_000L
+        const val ACCESSIBILITY_RECONNECT_GRACE_MS = 1_500L
         const val PROGRESS_FIRST_MS = 2_500L
         const val PROGRESS_EVERY_MS = 1_000L
         const val RESULT_LINGER_MS = 2000L
         const val TITLE_CHARS = 30
         const val TIPS_PER_APP = 3
-        val SERVICE_LOST: String get() = tr("Accessibility service was turned off", "접근성 서비스가 꺼졌어요")
+        val SERVICE_LOST: String get() = tr(
+            "Accessibility disconnected and did not recover automatically in time.",
+            "접근성 연결이 끊겼고 제한 시간 안에 자동으로 복구되지 않았어요.",
+        )
         val NO_SERVICE: String get() = tr(
             "Accessibility is enabled, but its live connection is unavailable. If Shizuku recovery is on, it may still be reconnecting; please retry shortly.",
             "접근성은 켜져 있지만 현재 연결이 끊겼어요. Shizuku 복구가 켜져 있다면 다시 연결 중일 수 있으니 잠시 후 다시 시도해 주세요.",
