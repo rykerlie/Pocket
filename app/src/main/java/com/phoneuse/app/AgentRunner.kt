@@ -476,6 +476,13 @@ class AgentRunner(
                     }
                     if (engage()) return@launch
                 }
+                if (developerDiagnostics) {
+                    val snapshot = AccessibilityFaultSnapshot.capture(context, recoveryEnabled)
+                    val detail = "Accessibility failure snapshot · $snapshot"
+                    Log.w(TAG, detail)
+                    overlay.addDebugLine(detail)
+                    publishDiagnostic(detail)
+                }
                 st.serviceLost.set(true)
                 st.runJob?.cancel()
             }

@@ -43,13 +43,14 @@ class AccessibilityRepairUserService() : IAccessibilityRepairService.Stub() {
     }
 
     private fun runtimeHealth(serviceComponent: String): AccessibilityRuntimeHealth {
+        // The process-local probe is the live service's state; dumpsys can temporarily retain a stale bound record.
+        val probe = runCommand(listOf("/system/bin/sh", "-c", HEALTH_SCRIPT, "phoneuse-health"))
+            ?.let { AccessibilityRuntimeHealth.fromShell(it.first, it.second) }
+            ?: AccessibilityRuntimeHealth.UNKNOWN
         val framework = runCommand(listOf("/system/bin/dumpsys", "accessibility"))
-        if (framework != null) {
-            val state = AccessibilityRuntimeHealth.fromAccessibilityDump(framework.first, serviceComponent)
-            if (state != AccessibilityRuntimeHealth.UNKNOWN) return state
-        }
-        val probe = runCommand(listOf("/system/bin/sh", "-c", HEALTH_SCRIPT, "phoneuse-health")) ?: return AccessibilityRuntimeHealth.UNKNOWN
-        return AccessibilityRuntimeHealth.fromShell(probe.first, probe.second)
+            ?.let { AccessibilityRuntimeHealth.fromAccessibilityDump(it.first, serviceComponent) }
+            ?: AccessibilityRuntimeHealth.UNKNOWN
+        return AccessibilityRuntimeHealth.fromSources(probe, framework)
     }
 
     /** Consume output concurrently so a verbose dumpsys cannot block on a full process pipe. */

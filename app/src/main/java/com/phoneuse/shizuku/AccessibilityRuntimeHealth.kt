@@ -7,6 +7,10 @@ internal enum class AccessibilityRuntimeHealth {
     UNKNOWN;
 
     companion object {
+        /** An explicit live probe overrides the framework's potentially stale bound-service listing. */
+        fun fromSources(probe: AccessibilityRuntimeHealth, framework: AccessibilityRuntimeHealth): AccessibilityRuntimeHealth =
+            if (probe == UNKNOWN) framework else probe
+
         fun fromShell(output: String, exitCode: Int): AccessibilityRuntimeHealth {
             if (exitCode != 0) return UNKNOWN
             val match = Regex("healthy\\s*=\\s*(true|false)(?=[,}\\]])", RegexOption.IGNORE_CASE)

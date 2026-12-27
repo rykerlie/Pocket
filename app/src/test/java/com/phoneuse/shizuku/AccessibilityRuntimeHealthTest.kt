@@ -25,6 +25,21 @@ class AccessibilityRuntimeHealthTest {
         assertEquals(AccessibilityRuntimeHealth.UNKNOWN, AccessibilityRuntimeHealth.fromAccessibilityDump("not a dumpsys result", component))
     }
 
+    @Test fun liveHealthProbeTakesPrecedenceOverPotentiallyStaleFrameworkListing() {
+        assertEquals(
+            AccessibilityRuntimeHealth.UNHEALTHY,
+            AccessibilityRuntimeHealth.fromSources(AccessibilityRuntimeHealth.UNHEALTHY, AccessibilityRuntimeHealth.HEALTHY),
+        )
+        assertEquals(
+            AccessibilityRuntimeHealth.HEALTHY,
+            AccessibilityRuntimeHealth.fromSources(AccessibilityRuntimeHealth.HEALTHY, AccessibilityRuntimeHealth.UNHEALTHY),
+        )
+        assertEquals(
+            AccessibilityRuntimeHealth.UNHEALTHY,
+            AccessibilityRuntimeHealth.fromSources(AccessibilityRuntimeHealth.UNKNOWN, AccessibilityRuntimeHealth.UNHEALTHY),
+        )
+    }
+
     @Test fun acceptsOnlyAnExplicitHealthProbeResult() {
         assertEquals(AccessibilityRuntimeHealth.HEALTHY, AccessibilityRuntimeHealth.fromShell("Result: Bundle[{healthy=true}]", 0))
         assertEquals(AccessibilityRuntimeHealth.UNHEALTHY, AccessibilityRuntimeHealth.fromShell("Result: Bundle[{healthy=false}]", 0))
