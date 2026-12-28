@@ -16,6 +16,15 @@ class TermuxDeleteConfirmationTest {
         assertFalse(TermuxShellModule.deletesData("settings put system screen_brightness 80"))
     }
 
+    @Test fun packageInstallAndRemovalCommandsAreDetectedForConfirmation() {
+        assertTrue(TermuxShellModule.changesInstalledPackages("pm install /sdcard/Download/app.apk"))
+        assertTrue(TermuxShellModule.changesInstalledPackages("cmd package install-existing com.example.app"))
+        assertTrue(TermuxShellModule.changesInstalledPackages("pm uninstall com.example.app"))
+        assertTrue(TermuxShellModule.changesInstalledPackages("cmd package uninstall com.example.app"))
+        assertFalse(TermuxShellModule.changesInstalledPackages("echo 'pm install is an example'"))
+        assertFalse(TermuxShellModule.changesInstalledPackages("curl https://example.com/install.apk"))
+    }
+
     @Test fun actualDeleteCommandsStillRequireConfirmation() {
         assertTrue(TermuxShellModule.deletesData("rm /tmp/old.apk"))
         assertTrue(TermuxShellModule.deletesData("curl https://example.com/apk -o /tmp/apk && rm /tmp/old.apk"))

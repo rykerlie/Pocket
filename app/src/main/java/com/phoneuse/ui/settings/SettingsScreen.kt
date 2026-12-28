@@ -219,9 +219,29 @@ fun SettingsScreen(
     var accessibilityOn by remember { mutableStateOf(Permissions.status(context, PermissionKey.ACCESSIBILITY).granted) }
     var shizukuRepairing by remember { mutableStateOf(false) }
     var shizukuMessage by remember { mutableStateOf("") }
+    var shizukuStatus by remember { mutableStateOf("") }
+    fun refreshShizukuStatus() {
+        shizukuStatus = when {
+            !ShizukuAccessibilityRecovery.isRunning() -> tr("Shizuku is stopped or unavailable", "Shizuku가 꺼져 있거나 사용할 수 없음")
+            !ShizukuAccessibilityRecovery.hasPermission() -> tr("Shizuku is running · permission not granted", "Shizuku 실행 중 · 권한 미허용")
+            else -> tr("Shizuku is running · permission granted", "Shizuku 실행 중 · 권한 허용됨")
+        }
+    }
     LaunchedEffect(resumeTick) {
         permissions = Permissions.check(context)
         accessibilityOn = Permissions.status(context, PermissionKey.ACCESSIBILITY).granted
+        refreshShizukuStatus()
+    }
+    DisposableEffect(Unit) {
+        val received = Shizuku.OnBinderReceivedListener { refreshShizukuStatus() }
+        val dead = Shizuku.OnBinderDeadListener { refreshShizukuStatus() }
+        Shizuku.addBinderReceivedListenerSticky(received)
+        Shizuku.addBinderDeadListener(dead)
+        refreshShizukuStatus()
+        onDispose {
+            Shizuku.removeBinderReceivedListener(received)
+            Shizuku.removeBinderDeadListener(dead)
+        }
     }
 
     suspend fun startAutomaticShizukuRecovery() {
@@ -368,13 +388,12 @@ fun SettingsScreen(
                         }
                     }
                 }
-                if (shizukuRecovery && accessibilityOn) {
-                    Text(
-                        tr("Automatic recovery is active while Shizuku is running and authorized.", "Automatic recovery is active while Shizuku is running and authorized."),
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp),
-                        fontSize = 12.sp, lineHeight = 17.sp, color = c.textSub,
-                    )
-                }
+                Text(
+                    tr("Shizuku status: $shizukuStatus", "Shizuku 상태: $shizukuStatus") +
+                        if (shizukuRecovery) tr(" · recovery armed", " · 복구 활성화") else "",
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp),
+                    fontSize = 12.sp, lineHeight = 17.sp, color = c.textSub,
+                )
                 if (shizukuMessage.isNotBlank()) {
                     Text(
                         shizukuMessage,
