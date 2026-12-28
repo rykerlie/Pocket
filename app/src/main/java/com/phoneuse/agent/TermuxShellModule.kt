@@ -11,7 +11,6 @@ import android.os.Bundle
 import com.phoneuse.model.ToolSpec
 import com.phoneuse.risk.RiskCategory
 import com.phoneuse.shizuku.ShizukuAccessibilityRecovery
-import rikka.shizuku.Shizuku
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -54,39 +53,11 @@ internal class TermuxShellModule(
         }
     }
 
-    /** Run as Shizuku's shell user when the user has granted this app Shizuku access. */
-    private fun runShizuku(cmd: String): ToolResult {
-        val process = try {
-            Shizuku.newProcess(arrayOf("/system/bin/sh", "-c", cmd), null, null)
-        } catch (e: Exception) {
-            return ToolResult("ERROR: Shizuku could not start the shell command: ${e.message ?: "unknown error"}", null, null, null)
-        }
-        val stdout = StringBuilder()
-        val stderr = StringBuilder()
-        fun drain(stream: java.io.InputStream, target: StringBuilder) = Thread {
-            runCatching {
-                stream.bufferedReader().useLines { lines -> lines.forEach { line -> synchronized(target) { if (target.length < 16000) target.append(line).append('\n') } } }
-            }
-        }.apply { isDaemon = true; start() }
-        val outThread = drain(process.inputStream, stdout)
-        val errThread = drain(process.errorStream, stderr)
-        try {
-            if (!process.waitFor(TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
-                process.destroyForcibly()
-                return ToolResult("ERROR: Shizuku command timed out after ${TIMEOUT_MS / 1000}s; it may have partially completed.", null, null, null)
-            }
-            outThread.join(1_000)
-            errThread.join(1_000)
-            val text = buildString {
-                append("Executed as Shizuku shell user. Exit code: ").append(process.exitValue())
-                synchronized(stdout) { if (stdout.isNotEmpty()) append("\nSTDOUT:\n").append(stdout) }
-                synchronized(stderr) { if (stderr.isNotEmpty()) append("\nSTDERR:\n").append(stderr) }
-            }
-            ToolResult(if (text.length > 16000) text.take(16000) + "\n[truncated]" else text, null, null, null)
-        } catch (e: Exception) {
-            process.destroyForcibly()
-            ToolResult("ERROR: Shizuku command failed: ${e.message ?: "unknown error"}", null, null, null)
-        }
+    /** Runs through the app's already-authorized Shizuku user service (shell UID). */
+    private suspend fun runShizuku(cmd: String): ToolResult = withContext(Dispatchers.IO) {
+        val result = runCatching { ShizukuAccessibilityRecovery.executeShellCommand(appContext, cmd) }
+            .getOrElse { "ERROR: ${it.message ?: "Shizuku shell command failed."}" }
+        ToolResult("Executed as Shizuku shell user.\n$result", null, null, null)
     }
 
     private suspend fun startTermux(cmd: String): ToolResult {

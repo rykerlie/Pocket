@@ -5,4 +5,5 @@ interface IAccessibilityRepairService {
     String repair(String serviceComponent) = 1;
     String startMonitoring(String serviceComponent) = 2;
     void stopMonitoring() = 3;
+    String executeShellCommand(String command) = 4;
 }

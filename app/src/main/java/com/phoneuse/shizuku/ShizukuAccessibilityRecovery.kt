@@ -29,7 +29,7 @@ object ShizukuAccessibilityRecovery {
     suspend fun stopMonitoring(context: Context) {
         if (!hasPermission()) return
         val args = Shizuku.UserServiceArgs(ComponentName(context, AccessibilityRepairUserService::class.java))
-            .daemon(true).processNameSuffix("accessibility_repair").tag("phoneuse_accessibility_repair").version(1)
+            .daemon(true).processNameSuffix("accessibility_repair").tag("phoneuse_accessibility_repair").version(2)
         runCatching { Shizuku.unbindUserService(args, null, true) }
     }
 
@@ -38,7 +38,7 @@ object ShizukuAccessibilityRecovery {
         return withTimeout(12_000L) {
             suspendCancellableCoroutine { continuation ->
                 val args = Shizuku.UserServiceArgs(ComponentName(context, AccessibilityRepairUserService::class.java))
-                    .daemon(true).processNameSuffix("accessibility_repair").tag("phoneuse_accessibility_repair").version(1)
+                    .daemon(true).processNameSuffix("accessibility_repair").tag("phoneuse_accessibility_repair").version(2)
                 val done = AtomicBoolean(false)
                 lateinit var connection: ServiceConnection
                 fun finish(message: String) {
@@ -64,13 +64,49 @@ object ShizukuAccessibilityRecovery {
         }
     }
 
+    suspend fun executeShellCommand(context: Context, command: String): String {
+        check(hasPermission()) { "Shizuku is stopped or OpenPhoneUse lacks Shizuku permission." }
+        return withTimeout(130_000L) {
+            suspendCancellableCoroutine { continuation ->
+                val args = Shizuku.UserServiceArgs(ComponentName(context, AccessibilityRepairUserService::class.java))
+                    .daemon(true).processNameSuffix("accessibility_repair").tag("phoneuse_accessibility_repair").version(2)
+                val done = AtomicBoolean(false)
+                lateinit var connection: ServiceConnection
+                fun finish(message: String) {
+                    if (!done.compareAndSet(false, true)) return
+                    runCatching { Shizuku.unbindUserService(args, connection, false) }
+                    if (continuation.isActive) continuation.resume(message)
+                }
+                connection = object : ServiceConnection {
+                    override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+                        Thread {
+                            val result = runCatching {
+                                IAccessibilityRepairService.Stub.asInterface(binder)?.executeShellCommand(command)
+                                    ?: "ERROR: Shizuku shell service did not connect."
+                            }.getOrElse { "ERROR: ${it.message ?: "Shizuku shell command failed."}" }
+                            finish(result)
+                        }.apply { this.name = "PhoneUseShizukuCommand"; isDaemon = true; start() }
+                    }
+                    override fun onServiceDisconnected(name: ComponentName?) {
+                        finish("ERROR: Shizuku disconnected while the command was running.")
+                    }
+                }
+                continuation.invokeOnCancellation {
+                    if (done.compareAndSet(false, true)) runCatching { Shizuku.unbindUserService(args, connection, false) }
+                }
+                try { Shizuku.bindUserService(args, connection) }
+                catch (e: Exception) { finish("ERROR: ${e.message ?: "Could not start the Shizuku shell service."}") }
+            }
+        }
+    }
+
     suspend fun restore(context: Context, serviceComponent: ComponentName): String {
         check(hasPermission()) { "Shizuku permission is not granted." }
         return withTimeout(12_000L) {
             suspendCancellableCoroutine { continuation ->
                 val args = Shizuku.UserServiceArgs(
                     ComponentName(context, AccessibilityRepairUserService::class.java),
-                ).daemon(false).processNameSuffix("accessibility_repair").tag("phoneuse_accessibility_repair").version(1)
+                ).daemon(false).processNameSuffix("accessibility_repair").tag("phoneuse_accessibility_repair").version(2)
                 val finished = AtomicBoolean(false)
                 lateinit var connection: ServiceConnection
 

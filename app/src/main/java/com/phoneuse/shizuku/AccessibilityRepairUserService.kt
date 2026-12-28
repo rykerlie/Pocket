@@ -13,6 +13,39 @@ class AccessibilityRepairUserService() : IAccessibilityRepairService.Stub() {
     @Keep
     constructor(context: Context) : this()
 
+    /** Runs inside the authorized Shizuku user-service process, whose UID is the Shizuku shell identity. */
+    override fun executeShellCommand(command: String): String {
+        if (command.isBlank() || command.length > MAX_COMMAND_CHARS) return "ERROR: empty or oversized shell command."
+        return try {
+            val process = ProcessBuilder("/system/bin/sh", "-c", command).redirectErrorStream(false).start()
+            val stdout = StringBuilder()
+            val stderr = StringBuilder()
+            fun drain(stream: java.io.InputStream, target: StringBuilder) = Thread {
+                runCatching {
+                    stream.bufferedReader().useLines { lines -> lines.forEach { line ->
+                        synchronized(target) { if (target.length < MAX_OUTPUT_CHARS) target.append(line).append('\n') }
+                    } }
+                }
+            }.apply { isDaemon = true; start() }
+            val outReader = drain(process.inputStream, stdout)
+            val errReader = drain(process.errorStream, stderr)
+            if (!process.waitFor(SHELL_COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+                return "ERROR: Shizuku shell command timed out; it may have partially completed."
+            }
+            outReader.join(1_000)
+            errReader.join(1_000)
+            buildString {
+                append("Exit code: ").append(process.exitValue())
+                synchronized(stdout) { if (stdout.isNotEmpty()) append("\nSTDOUT:\n").append(stdout) }
+                synchronized(stderr) { if (stderr.isNotEmpty()) append("\nSTDERR:\n").append(stderr) }
+                if (length > MAX_OUTPUT_CHARS) setLength(MAX_OUTPUT_CHARS)
+            }
+        } catch (e: Exception) {
+            "ERROR: Shizuku shell command failed: ${e.message ?: "unknown error"}"
+        }
+    }
+
     override fun repair(serviceComponent: String): String {
         if (!COMPONENT.matches(serviceComponent)) return "ERROR: Invalid accessibility service component."
         return try {
@@ -142,6 +175,9 @@ class AccessibilityRepairUserService() : IAccessibilityRepairService.Stub() {
     private companion object {
         val COMPONENT = Regex("^[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+$")
         const val COMMAND_TIMEOUT_SECONDS = 8L
+        const val SHELL_COMMAND_TIMEOUT_SECONDS = 120L
+        const val MAX_COMMAND_CHARS = 12_000
+        const val MAX_OUTPUT_CHARS = 16_000
         const val MONITOR_INTERVAL_MS = 2_000L
         const val RUNTIME_FAILURES_BEFORE_REBIND = 3
         const val REBIND_COOLDOWN_MS = 30_000L
