@@ -509,7 +509,9 @@ class AgentRunner(
                     val line = "Accessibility connection recovered · ${recoveredMs}ms"
                     if (developerDiagnostics) {
                         val snapshot = AccessibilityFaultSnapshot.capture(context, recoveryEnabled)
-                        val detail = "$line · $snapshot"
+                        // Include the pre/action/immediate-post Shizuku result on successful reconnects too;
+                        // otherwise the most useful evidence is lost precisely when the retry succeeds.
+                        val detail = "$line · oneShotRecovery={${recovery.take(4_000)}} · $snapshot"
                         Log.i(TAG, detail)
                         overlay.addDebugLine(detail)
                         publishDiagnostic(detail)
