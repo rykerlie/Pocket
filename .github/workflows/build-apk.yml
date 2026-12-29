@@ -97,17 +97,9 @@ jobs:
           APK='app/build/outputs/apk/debug/app-debug.apk'
           RELEASE_APK='OpenPhoneUse-accessibility-diagnosis-v0.0.53.apk'
           cp "$APK" "$RELEASE_APK"
-          if gh release view v0.0.53 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            if ! output="$(gh release upload v0.0.53 "$RELEASE_APK" --clobber --repo "$GITHUB_REPOSITORY" 2>&1)"; then
-              echo "::error title=Release APK upload failed::$(printf '%s' "$output" | tr '\n' ' ' | cut -c1-2500)"
-              exit 1
-            fi
-          else
-            gh release create v0.0.53 "$RELEASE_APK" \
-              --repo "$GITHUB_REPOSITORY" \
-              --target "$GITHUB_SHA" \
-              --title 'OpenPhoneUse 0.0.53' \
-              --notes 'Version 0.0.53 makes Shizuku's one-shot recovery fast and defers detailed Accessibility evidence capture until reconnect actually times out, reducing the interval when the service-owned AI overlay is unavailable. It preserves filtered recovery diagnostics and deduplicates concurrent recovery triggers; no periodic monitor runs. Payments and deletions always require approval; additional risk categories are controlled by the in-app setting.'
+          if ! output="$(gh release upload v0.0.53 "$RELEASE_APK" --clobber --repo "$GITHUB_REPOSITORY" 2>&1)"; then
+            echo "::error title=Release APK upload failed::$(printf '%s' "$output" | tr '\n' ' ' | cut -c1-2500)"
+            exit 1
           fi
 
       - name: Upload APK artifact
