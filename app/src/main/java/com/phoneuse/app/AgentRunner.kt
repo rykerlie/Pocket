@@ -470,9 +470,11 @@ class AgentRunner(
                     val recoveredMs = (System.nanoTime() - disconnectedAt) / 1_000_000
                     val line = "Accessibility connection recovered · ${recoveredMs}ms"
                     if (developerDiagnostics) {
-                        Log.i(TAG, line)
-                        overlay.addDebugLine(line)
-                        publishDiagnostic(line)
+                        val snapshot = AccessibilityFaultSnapshot.capture(context, recoveryEnabled)
+                        val detail = "$line · $snapshot"
+                        Log.i(TAG, detail)
+                        overlay.addDebugLine(detail)
+                        publishDiagnostic(detail)
                     }
                     if (engage()) return@launch
                 }

@@ -8,7 +8,7 @@ import com.phoneuse.shizuku.ShizukuAccessibilityRecovery
 
 /** Read-only state captured when a task loses accessibility, to distinguish settings, binding, and Shizuku failures. */
 internal object AccessibilityFaultSnapshot {
-    fun capture(context: Context, recoveryConfigured: Boolean): String {
+    suspend fun capture(context: Context, recoveryConfigured: Boolean): String {
         val target = ComponentName(context, PhoneUseAccessibilityService::class.java)
         val enabledServices = runCatching {
             Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
@@ -23,9 +23,15 @@ internal object AccessibilityFaultSnapshot {
         val liveProbe = runCatching { service?.runtimeHealthProbe() }.getOrNull()
         val shizukuRunning = ShizukuAccessibilityRecovery.isRunning()
         val shizukuPermission = ShizukuAccessibilityRecovery.hasPermission()
+        val monitor = if (shizukuRunning && shizukuPermission) {
+            runCatching { ShizukuAccessibilityRecovery.accessibilityMonitorDiagnostics(context) }
+                .getOrElse { "monitor-diagnostics-error=${it.javaClass.simpleName}:${it.message.orEmpty().take(120)}" }
+        } else {
+            "not-queryable"
+        }
         return "secureEnabledService=$enabled · globalAccessibility=$globalEnabled · " +
             "localInstance=${service != null} · localConnection=${PhoneUseAccessibilityService.connected.value} · " +
             "liveProbe=$liveProbe · shizukuRunning=$shizukuRunning · shizukuPermission=$shizukuPermission · " +
-            "recoverySetting=$recoveryConfigured"
+            "recoverySetting=$recoveryConfigured · monitorTrace={$monitor}"
     }
 }

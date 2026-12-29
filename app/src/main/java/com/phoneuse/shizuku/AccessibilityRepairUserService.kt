@@ -10,6 +10,27 @@ import java.util.concurrent.atomic.AtomicBoolean
 class AccessibilityRepairUserService() : IAccessibilityRepairService.Stub() {
     private val monitoring = AtomicBoolean(false)
     @Volatile private var monitorThread: Thread? = null
+    @Volatile private var lastEnabledReport = "not checked"
+    @Volatile private var lastHealthReport = "not checked"
+    private val monitorHistoryLock = Any()
+    private val monitorHistory = java.util.ArrayDeque<String>()
+
+    private fun recordMonitorEvent(event: String) {
+        val line = "wallMs=${System.currentTimeMillis()} elapsedMs=${android.os.SystemClock.elapsedRealtime()} $event"
+        synchronized(monitorHistoryLock) {
+            monitorHistory.addLast(line)
+            while (monitorHistory.size > MAX_MONITOR_EVENTS) monitorHistory.removeFirst()
+        }
+    }
+
+    override fun accessibilityMonitorDiagnostics(): String = synchronized(monitorHistoryLock) {
+        buildString {
+            append("monitoring=").append(monitoring.get())
+                .append(" · lastEnabledCheck=").append(lastEnabledReport)
+                .append(" · lastHealth=").append(lastHealthReport)
+            monitorHistory.forEach { append('\n').append(it) }
+        }.take(MAX_MONITOR_DIAGNOSTICS_CHARS)
+    }
     @Keep
     constructor(context: Context) : this()
 
@@ -65,25 +86,39 @@ class AccessibilityRepairUserService() : IAccessibilityRepairService.Stub() {
     }
 
     private fun isEnabled(serviceComponent: String): Boolean {
-        val process = ProcessBuilder(
-            "/system/bin/sh", "-c", CHECK_SCRIPT, "phoneuse-check", serviceComponent,
-        ).redirectErrorStream(true).start()
-        if (!process.waitFor(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-            process.destroyForcibly()
-            return true // Fail closed: never write settings when the current state could not be read.
+        return try {
+            val process = ProcessBuilder(
+                "/system/bin/sh", "-c", CHECK_SCRIPT, "phoneuse-check", serviceComponent,
+            ).redirectErrorStream(true).start()
+            if (!process.waitFor(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+                lastEnabledReport = "unknown-timeout"
+                true // Fail closed: never write settings when the current state could not be read.
+            } else {
+                val exit = process.exitValue()
+                val output = process.inputStream.bufferedReader().use { it.readText().trim() }
+                lastEnabledReport = "${output.ifBlank { "no-state-output" }} exit=$exit"
+                exit != 1 // Fail closed for read/command errors.
+            }
+        } catch (e: Exception) {
+            lastEnabledReport = "unknown-${e.javaClass.simpleName}"
+            true
         }
-        return process.exitValue() == 0
     }
 
     private fun runtimeHealth(serviceComponent: String): AccessibilityRuntimeHealth {
         // The process-local probe is the live service's state; dumpsys can temporarily retain a stale bound record.
-        val probe = runCommand(listOf("/system/bin/sh", "-c", HEALTH_SCRIPT, "phoneuse-health"))
-            ?.let { AccessibilityRuntimeHealth.fromShell(it.first, it.second) }
+        val probeRun = runCommand(listOf("/system/bin/sh", "-c", HEALTH_SCRIPT, "phoneuse-health"))
+        val probe = probeRun?.let { AccessibilityRuntimeHealth.fromShell(it.first, it.second) }
             ?: AccessibilityRuntimeHealth.UNKNOWN
-        val framework = runCommand(listOf("/system/bin/dumpsys", "accessibility"))
-            ?.let { AccessibilityRuntimeHealth.fromAccessibilityDump(it.first, serviceComponent) }
+        val frameworkRun = runCommand(listOf("/system/bin/dumpsys", "accessibility"))
+        val framework = frameworkRun?.let { AccessibilityRuntimeHealth.fromAccessibilityDump(it.first, serviceComponent) }
             ?: AccessibilityRuntimeHealth.UNKNOWN
-        return AccessibilityRuntimeHealth.fromSources(probe, framework)
+        val selected = AccessibilityRuntimeHealth.fromSources(probe, framework)
+        val probeOutput = probeRun?.first?.replace(Regex("\\s+"), " ")?.take(64).orEmpty()
+        lastHealthReport = "probe=$probe probeExit=${probeRun?.second} probeOutput=$probeOutput " +
+            "framework=$framework frameworkExit=${frameworkRun?.second} selected=$selected"
+        return selected
     }
 
     /** Consume output concurrently so a verbose dumpsys cannot block on a full process pipe. */
@@ -126,25 +161,37 @@ class AccessibilityRepairUserService() : IAccessibilityRepairService.Stub() {
     override fun startMonitoring(serviceComponent: String): String {
         if (!COMPONENT.matches(serviceComponent)) return "ERROR: Invalid accessibility service component."
         if (monitoring.compareAndSet(false, true)) {
+            recordMonitorEvent("monitor-start component=$serviceComponent")
             monitorThread = Thread {
                 var consecutiveRuntimeFailures = 0
                 var lastRebindAt = 0L
+                var lastHealthState: AccessibilityRuntimeHealth? = null
                 while (monitoring.get()) {
-                    runCatching {
+                    try {
                         if (!isEnabled(serviceComponent)) {
-                            // The secure setting was removed or globally disabled: restore the component, preserving others.
-                            repair(serviceComponent)
+                            recordMonitorEvent("enabled-check=$lastEnabledReport action=repair-start")
+                            val repairResult = repair(serviceComponent)
+                            recordMonitorEvent("repair-result=$repairResult")
                             consecutiveRuntimeFailures = 0
+                            lastHealthState = null
                         } else {
-                            when (runtimeHealth(serviceComponent)) {
+                            val health = runtimeHealth(serviceComponent)
+                            if (health != lastHealthState) {
+                                recordMonitorEvent("health-transition=$health $lastHealthReport")
+                                lastHealthState = health
+                            }
+                            when (health) {
                                 AccessibilityRuntimeHealth.HEALTHY -> consecutiveRuntimeFailures = 0
                                 AccessibilityRuntimeHealth.UNHEALTHY -> {
                                     consecutiveRuntimeFailures++
+                                    recordMonitorEvent("unhealthy-sample=$consecutiveRuntimeFailures $lastHealthReport")
                                     val now = System.currentTimeMillis()
                                     if (consecutiveRuntimeFailures >= RUNTIME_FAILURES_BEFORE_REBIND &&
                                         now - lastRebindAt >= REBIND_COOLDOWN_MS
                                     ) {
-                                        forceRebind(serviceComponent)
+                                        recordMonitorEvent("force-rebind-start consecutive=$consecutiveRuntimeFailures")
+                                        val result = forceRebind(serviceComponent)
+                                        recordMonitorEvent("force-rebind-result=$result")
                                         lastRebindAt = now
                                         consecutiveRuntimeFailures = 0
                                     }
@@ -152,15 +199,21 @@ class AccessibilityRepairUserService() : IAccessibilityRepairService.Stub() {
                                 AccessibilityRuntimeHealth.UNKNOWN -> consecutiveRuntimeFailures = 0
                             }
                         }
+                    } catch (e: Exception) {
+                        recordMonitorEvent("monitor-exception=${e.javaClass.simpleName}:${e.message.orEmpty().take(120)}")
                     }
                     try { Thread.sleep(MONITOR_INTERVAL_MS) } catch (_: InterruptedException) { break }
                 }
+                recordMonitorEvent("monitor-stop")
             }.apply { name = "PhoneUseAccessibilityRecovery"; isDaemon = true; start() }
+        } else {
+            recordMonitorEvent("monitor-start-request already-running=true")
         }
         return "MONITORING"
     }
 
     override fun stopMonitoring() {
+        recordMonitorEvent("monitor-stop-request")
         monitoring.set(false)
         monitorThread?.interrupt()
         monitorThread = null
@@ -178,6 +231,8 @@ class AccessibilityRepairUserService() : IAccessibilityRepairService.Stub() {
         const val SHELL_COMMAND_TIMEOUT_SECONDS = 120L
         const val MAX_COMMAND_CHARS = 12_000
         const val MAX_OUTPUT_CHARS = 16_000
+        const val MAX_MONITOR_EVENTS = 40
+        const val MAX_MONITOR_DIAGNOSTICS_CHARS = 8_000
         const val MONITOR_INTERVAL_MS = 2_000L
         const val RUNTIME_FAILURES_BEFORE_REBIND = 3
         const val REBIND_COOLDOWN_MS = 30_000L
@@ -213,9 +268,11 @@ class AccessibilityRepairUserService() : IAccessibilityRepairService.Stub() {
             case ":__DOLLAR__verify:" in *":__DOLLAR__target:"*) printf 'Accessibility binding restarted; other enabled services preserved.' ;; *) printf 'Could not verify the service was re-enabled.'; exit 20 ;; esac
         """.trimIndent().replace("__DOLLAR__", "$")
         val CHECK_SCRIPT = """
-            current=__DOLLAR__(settings --user current get secure enabled_accessibility_services 2>/dev/null) || exit 2
-            enabled=__DOLLAR__(settings --user current get secure accessibility_enabled 2>/dev/null) || exit 2
-            case ":__DOLLAR__current:" in *":__DOLLAR__1:"*) [ "__DOLLAR__enabled" = "1" ] && exit 0 ;; esac
+            current=__DOLLAR__(settings --user current get secure enabled_accessibility_services 2>/dev/null) || { printf 'enabled-services-read-failed'; exit 2; }
+            enabled=__DOLLAR__(settings --user current get secure accessibility_enabled 2>/dev/null) || { printf 'global-setting-read-failed'; exit 2; }
+            [ "__DOLLAR__enabled" = "1" ] || { printf 'global-accessibility-off'; exit 1; }
+            case ":__DOLLAR__current:" in *":__DOLLAR__1:"*) printf 'component-enabled'; exit 0 ;; esac
+            printf 'component-missing'
             exit 1
         """.trimIndent().replace("__DOLLAR__", "$")
         // The component arrives as $1 (not shell-interpolated text); preserve every other enabled service.
