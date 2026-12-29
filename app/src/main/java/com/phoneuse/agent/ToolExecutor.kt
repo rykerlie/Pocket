@@ -358,10 +358,11 @@ class ToolExecutor(
     /** Attempt the user's already-armed Shizuku recovery and verify it by reading a fresh screen. */
     private suspend fun recoverAfterUnavailable(original: ServiceUnavailableException): ToolResult {
         val connected = PhoneUseAccessibilityService.connected
-        val recoveryDetail = if (shizukuRecoveryEnabled && appContext != null) {
-            val component = android.content.ComponentName(appContext, PhoneUseAccessibilityService::class.java)
+        val context = appContext
+        val recoveryDetail = if (shizukuRecoveryEnabled && context != null) {
+            val component = android.content.ComponentName(context, PhoneUseAccessibilityService::class.java)
             runCatching {
-                ShizukuAccessibilityRecovery.startMonitoring(appContext, component)
+                ShizukuAccessibilityRecovery.startMonitoring(context, component)
             }.getOrElse { "ERROR: ${it.javaClass.simpleName}: ${it.message.orEmpty()}" }
         } else if (!shizukuRecoveryEnabled) {
             "Recovery is not armed in OpenPhoneUse settings."
