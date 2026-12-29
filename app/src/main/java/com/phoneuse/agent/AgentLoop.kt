@@ -183,6 +183,11 @@ class AgentLoop(
         } catch (e: CancellationException) {
             throw e
         } catch (e: ServiceUnavailableException) {
+            emit(AgentEvent.Trace(
+                "Accessibility failure details",
+                "ACCESSIBILITY FAILURE\n${e.message ?: "Accessibility connection is unavailable."}",
+                DiagnosticKind.TOOL_OUTPUT,
+            ))
             AgentEvent.Failed(tr("Accessibility unavailable: ${e.message ?: "connection lost"}", "접근성 서비스를 사용할 수 없어요: ${e.message ?: "연결이 끊겼어요"}"))
         } catch (e: Fail) {
             AgentEvent.Failed(e.message, e.code)
@@ -478,14 +483,6 @@ class AgentLoop(
                             else -> "returned"
                         }
                     }
-                } catch (e: ServiceUnavailableException) {
-                    resultKind = "error"
-                    emit(AgentEvent.Trace(
-                        "Tool response · ${call.name} · error · accessibility unavailable",
-                        "TOOL RESPONSE · ${call.name}\nERROR: ${e.message ?: "Accessibility connection is unavailable."}",
-                        DiagnosticKind.TOOL_OUTPUT,
-                    ))
-                    throw e
                 } finally {
                     onDebug?.invoke("Tool result ← ${call.name} $resultKind · ${(System.nanoTime() - toolStartedNs) / 1_000_000}ms")
                 }

@@ -13,8 +13,9 @@ What the code currently does
 
 Implementation steps
 --------------------
-1. Start recovery at the actual failure point.
-   - In ToolExecutor's ServiceUnavailableException path, when the user's Shizuku recovery setting is enabled and the app has Shizuku permission, start or ensure the existing recovery monitor is running.
+1. Start recovery at every app-side failure entry point.
+   - Cover all Accessibility-dependent DEVICE_TOOLS, the read-only list_apps tool, initial screen observation, initial overlay engagement, and the active-task disconnect watcher.
+   - When the user's Shizuku recovery setting is enabled, start or ensure the existing monitor is running at the failure point.
    - Do not silently enable recovery or change Android Accessibility settings when the user has not armed recovery.
 
 2. Confirm recovery, not just a status flag.
@@ -23,8 +24,8 @@ Implementation steps
    - If recovery is unavailable or fails, preserve the task's actual failure reason (monitor start/permission/repair/timeout) rather than claiming Android definitely turned the service off.
 
 3. Resume safely.
-   - Never automatically replay the interrupted tap, swipe, text entry, or other action: it may already have reached the device.
-   - Return a “recovered; action not replayed; fresh screen attached” result so the agent can inspect the current screen and decide whether a new action is appropriate.
+   - Never automatically replay an interrupted device action: it may already have reached the device.
+   - Retry only list_apps after recovery because it is read-only. For all other device operations, return “recovered; action not replayed; fresh screen attached” so the agent can inspect the current screen and decide what to do next.
 
 4. Correct the user-facing failure classification.
    - Replace the unconditional “Accessibility service was turned off” mapping with evidence-based wording.
@@ -43,7 +44,8 @@ Implementation status
 Implemented, not yet build-verified:
 - ToolExecutor now starts the existing Shizuku monitor at an Accessibility failure when recovery is armed, then waits for the connection and verifies recovery by reading a fresh screen.
 - The interrupted action is never replayed; a successful recovery returns the fresh screen so the agent can reconsider the action.
-- Recovery-disabled and monitor-start failures are carried as specific failure details instead of asserting that Android turned Accessibility off. The list_apps read is also routed through recovery; it alone is retried after recovery because it is read-only. Failed tool details are preserved in Developer diagnostics.
+- Recovery-disabled and monitor-start failures are carried as specific failure details instead of asserting that Android turned Accessibility off. The list_apps read is also routed through recovery; it alone is retried after recovery because it is read-only.
+- If recovery ultimately fails, capture the enabled-service setting, global Accessibility setting, local service instance/connection, live probe, Shizuku status/permission, recovery setting, and monitor trace at that failure. Preserve the complete failure detail in the Developer diagnostics tool-response event so the export can distinguish Android-disabled from binding-loss/repair cases.
 - AgentLoop's generic failure wording now says Accessibility is unavailable, not definitively turned off.
 - Added focused assertions for reporting the recovery-not-armed reason and preserving a detailed service-failure reason.
 

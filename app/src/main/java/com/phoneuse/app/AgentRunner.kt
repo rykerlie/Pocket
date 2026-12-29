@@ -1,6 +1,7 @@
 package com.phoneuse.app
 
 import com.phoneuse.i18n.tr
+import android.content.ComponentName
 import android.content.Context
 import android.os.Environment
 import android.os.Handler
@@ -52,6 +53,7 @@ import com.phoneuse.phone.RunTrigger
 import com.phoneuse.model.ModelOptions
 import com.phoneuse.model.OpenAiResponsesClient
 import com.phoneuse.service.PhoneUseAccessibilityService
+import com.phoneuse.shizuku.ShizukuAccessibilityRecovery
 import com.phoneuse.ui.MainActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -452,16 +454,46 @@ class AgentRunner(
         _diagnostics.value = emptyList()
         streamingDiagnosticIndex = null
 
-        // Shows the overlay; a brief lost binding gets a reconnection window before the run is failed.
+        suspend fun startRecoveryMonitor(): String = if (!recoveryEnabled) {
+            "Recovery is not armed in OpenPhoneUse settings."
+        } else {
+            runCatching {
+                ShizukuAccessibilityRecovery.startMonitoring(
+                    context,
+                    ComponentName(context, PhoneUseAccessibilityService::class.java),
+                )
+            }.getOrElse { "ERROR: ${it.javaClass.simpleName}: ${it.message.orEmpty()}" }
+        }
+
+        // Shows the overlay; when it cannot bind, start the armed recovery monitor before giving up.
         suspend fun engage(): Boolean {
             if (overlay.active) return true
             val id = st.conversation ?: return false
-            if (!overlay.engage(id, tr("Start: $text", "시작: $text"))) return false
+            var engaged = overlay.engage(id, tr("Start: $text", "시작: $text"))
+            if (!engaged && recoveryEnabled) {
+                val recovery = startRecoveryMonitor()
+                if (recovery.startsWith("ERROR:")) Log.w(TAG, "could not start accessibility recovery: $recovery")
+                awaitAccessibilityReconnect(PhoneUseAccessibilityService.connected, ACCESSIBILITY_RECOVERY_WAIT_MS)
+                engaged = overlay.engage(id, tr("Start: $text", "시작: $text"))
+            }
+            if (!engaged) {
+                if (developerDiagnostics) {
+                    val snapshot = AccessibilityFaultSnapshot.capture(context, recoveryEnabled)
+                    val detail = "Accessibility unavailable before task start · $snapshot"
+                    Log.w(TAG, detail)
+                    overlay.addDebugLine(detail)
+                    publishDiagnostic(detail)
+                }
+                return false
+            }
             // A routine never turns the screen on by itself (it may fire at 3 a.m.); it only keeps a lit one on.
             awake.hold(wakeUp = source != Source.ROUTINE)
             st.watcher = scope.launch {
                 PhoneUseAccessibilityService.connected.first { !it }
                 val disconnectedAt = System.nanoTime()
+                // Re-arm the monitor at the actual disconnect as well as when it is enabled in Settings.
+                val recovery = startRecoveryMonitor()
+                if (recovery.startsWith("ERROR:")) Log.w(TAG, "could not start accessibility recovery: $recovery")
                 // Shizuku recovery deliberately unbinds this service briefly; don't cancel a task for that transition.
                 val waitMs = if (recoveryEnabled) ACCESSIBILITY_RECOVERY_WAIT_MS else ACCESSIBILITY_RECONNECT_GRACE_MS
                 val reconnected = awaitAccessibilityReconnect(PhoneUseAccessibilityService.connected, waitMs)
@@ -1158,8 +1190,8 @@ class AgentRunner(
             "접근성 연결이 끊겼고 제한 시간 안에 자동으로 복구되지 않았어요.",
         )
         val NO_SERVICE: String get() = tr(
-            "Accessibility is enabled, but its live connection is unavailable. If Shizuku recovery is on, it may still be reconnecting; please retry shortly.",
-            "접근성은 켜져 있지만 현재 연결이 끊겼어요. Shizuku 복구가 켜져 있다면 다시 연결 중일 수 있으니 잠시 후 다시 시도해 주세요.",
+            "Accessibility connection is unavailable. Check whether OpenPhoneUse is enabled in Android Accessibility settings.",
+            "접근성 연결을 사용할 수 없어요. Android 접근성 설정에서 OpenPhoneUse가 켜져 있는지 확인해 주세요.",
         )
         val NOT_SIGNED_IN: String get() = tr("Sign in or add an API key in Settings", "설정에서 로그인하거나 API 키를 넣어 주세요")
         val CANCELLED: String get() = tr("Stopped", "중단됨")

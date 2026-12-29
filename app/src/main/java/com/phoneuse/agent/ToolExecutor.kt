@@ -20,6 +20,7 @@ import com.phoneuse.screen.UiNode
 import com.phoneuse.screen.UiElement
 import com.phoneuse.screen.UiElementSource
 import com.phoneuse.service.PhoneUseAccessibilityService
+import com.phoneuse.app.AccessibilityFaultSnapshot
 import com.phoneuse.shizuku.ShizukuAccessibilityRecovery
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -389,7 +390,13 @@ class ToolExecutor(
         val cause = recoveryDetail?.takeIf { it.startsWith("ERROR:") }
             ?: if (shizukuRecoveryEnabled) "Shizuku recovery did not restore a usable Accessibility connection before timeout. $recoveryDetail"
             else recoveryDetail
-        throw ServiceUnavailableException(cause ?: original.message ?: "Accessibility connection is unavailable.")
+        val faultSnapshot = context?.let { appContext ->
+            runCatching { AccessibilityFaultSnapshot.capture(appContext, shizukuRecoveryEnabled) }
+                .getOrElse { "snapshot-error=${it.javaClass.simpleName}:${it.message.orEmpty().take(160)}" }
+        } ?: "snapshot-unavailable=no-app-context"
+        throw ServiceUnavailableException(
+            "${cause ?: original.message ?: "Accessibility connection is unavailable."} · faultSnapshot={$faultSnapshot}",
+        )
     }
 
     private suspend fun executeInner(call: InputItem.FunctionCall, current: CompressedScreen?): ToolResult =
@@ -430,7 +437,7 @@ class ToolExecutor(
             screenResult("STOPPED: $STALE Nothing was done.", e.fresh)
         } catch (e: ServiceUnavailableException) {
             when {
-                call.name in SCREEN_TOOLS -> recoverAfterUnavailable(e)
+                call.name in DEVICE_TOOLS -> recoverAfterUnavailable(e)
                 call.name == "list_apps" -> {
                     recoverAfterUnavailable(e)
                     dispatch(call, parseArgs(call.argumentsJson), null)
