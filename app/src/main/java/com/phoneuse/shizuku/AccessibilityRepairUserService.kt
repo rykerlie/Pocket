@@ -88,20 +88,80 @@ class AccessibilityRepairUserService() : IAccessibilityRepairService.Stub() {
     /** One-shot recovery, invoked only after OpenPhoneUse detects that its live service is unavailable. */
     override fun recoverOnce(serviceComponent: String): String {
         if (!COMPONENT.matches(serviceComponent)) return "ERROR: Invalid accessibility service component."
-        val global = runCommand(listOf("/system/bin/settings", "--user", "current", "get", "secure", "accessibility_enabled"))
-            ?: return "ERROR: Could not read Android Accessibility state; no changes made."
-        if (global.second != 0) return "ERROR: Could not read Android Accessibility state; no changes made."
-        if (global.first.trim() != "1") return "SKIPPED: Android Accessibility is globally off; preserving that choice."
-        val services = runCommand(listOf("/system/bin/settings", "--user", "current", "get", "secure", "enabled_accessibility_services"))
-            ?: return "ERROR: Could not read enabled services; no changes made."
-        if (services.second != 0) return "ERROR: Could not read enabled services; no changes made."
-        val enabled = services.first.trim().split(':').any { it.equals(serviceComponent, ignoreCase = true) }
-        if (!enabled) return repair(serviceComponent)
-        return when (runtimeHealth(serviceComponent)) {
-            AccessibilityRuntimeHealth.HEALTHY -> "NO_ACTION: Accessibility connection is already healthy."
-            AccessibilityRuntimeHealth.UNKNOWN -> "SKIPPED: Could not confirm the live service state; no settings changed."
-            AccessibilityRuntimeHealth.UNHEALTHY -> forceRebind(serviceComponent)
+        val startedWall = System.currentTimeMillis()
+        val startedElapsed = android.os.SystemClock.elapsedRealtime()
+        val before = recoveryState(serviceComponent)
+        val global = readSetting("accessibility_enabled")
+        val services = readSetting("enabled_accessibility_services")
+        val action = when {
+            global == null || services == null -> "SKIPPED: settings-read-failed; no changes made"
+            global != "1" -> "SKIPPED: global-accessibility-off; preserved user choice"
+            services.split(':').none { it.equals(serviceComponent, ignoreCase = true) } -> repair(serviceComponent)
+            else -> when (runtimeHealth(serviceComponent)) {
+                AccessibilityRuntimeHealth.HEALTHY -> "NO_ACTION: live connection already healthy"
+                AccessibilityRuntimeHealth.UNKNOWN -> "SKIPPED: live health unknown; no settings changed"
+                AccessibilityRuntimeHealth.UNHEALTHY -> forceRebind(serviceComponent)
+            }
         }
+        val after = recoveryState(serviceComponent)
+        val logs = filteredRecoveryLog(serviceComponent)
+        val elapsed = android.os.SystemClock.elapsedRealtime() - startedElapsed
+        return "ONE_SHOT_ACCESSIBILITY_EVIDENCE{wallMs=$startedWall;elapsedMs=$startedElapsed;durationMs=$elapsed;before={$before};action=$action;after={$after};filteredLog={$logs}}"
+    }
+
+    override fun captureFailureEvidence(serviceComponent: String): String {
+        if (!COMPONENT.matches(serviceComponent)) return "ERROR: Invalid accessibility service component."
+        return "postWait={${recoveryState(serviceComponent)}};filteredLog={${filteredRecoveryLog(serviceComponent)}}"
+    }
+
+    private fun readSetting(key: String): String? {
+        val result = runCommand(listOf("/system/bin/settings", "--user", "current", "get", "secure", key)) ?: return null
+        return result.first.trim().takeIf { result.second == 0 }
+    }
+
+    /** Minimal state only: no screen text, prompts, arguments, or other apps' logs. */
+    private fun recoveryState(component: String): String {
+        val global = readSetting("accessibility_enabled") ?: "unreadable"
+        val enabledRaw = readSetting("enabled_accessibility_services")
+        val enabled = enabledRaw?.split(':')?.any { it.equals(component, ignoreCase = true) } ?: false
+        val packageName = component.substringBefore('/')
+        val className = component.substringAfter('/').substringAfterLast('.')
+        val pid = runCommand(listOf("/system/bin/pidof", packageName))?.first?.trim()?.take(80).orEmpty().ifBlank { "absent" }
+        val resolved = runCommand(listOf("/system/bin/cmd", "package", "resolve-service", "--brief", "--user", "current", "-n", component))
+            ?.let { (output, exit) -> if (exit == 0) output.lineSequence().firstOrNull()?.take(120) else "unresolved(exit=$exit)" }
+            ?: "resolve-unavailable"
+        val dump = runCommand(listOf("/system/bin/dumpsys", "accessibility"))?.first.orEmpty()
+        val flags = listOf("Enabled", "Bound", "Binding", "Crashed").joinToString(",") { section ->
+            "$section=${componentInSection(dump, section, component, packageName, className)}"
+        }
+        val user = runCommand(listOf("/system/bin/am", "get-current-user"))?.first?.trim()?.take(16) ?: "unknown"
+        return "user=$user global=$global listed=$enabled pid=$pid resolved=$resolved $flags"
+    }
+
+    private fun componentInSection(dump: String, section: String, component: String, packageName: String, className: String): Boolean {
+        val needles = listOf(component, "$packageName/.$className", className).map { it.lowercase() }
+        var inSection = false
+        for (line in dump.lineSequence()) {
+            val lower = line.lowercase()
+            val heading = Regex("^\\s*(enabled|bound|binding|crashed) services?\\s*:.*$").find(lower)
+            if (heading != null) inSection = heading.groupValues[1].equals(section, ignoreCase = true)
+            if (inSection && needles.any(lower::contains)) return true
+        }
+        return false
+    }
+
+    private fun filteredRecoveryLog(component: String): String {
+        val className = component.substringAfter('/').substringAfterLast('.')
+        val lines = runCommand(listOf("/system/bin/logcat", "-d", "-t", "400", "-v", "brief"))?.first.orEmpty()
+            .lineSequence()
+            .filter { line ->
+                (line.contains(component, ignoreCase = true) || line.contains(className, ignoreCase = true)) &&
+                    Regex("bind|unbind|connect|disconnect|crash|exception|kill|destroy|start", RegexOption.IGNORE_CASE).containsMatchIn(line)
+            }
+            .takeLast(12)
+            .map { it.replace(Regex("\\s+"), " ").take(180) }
+            .toList()
+        return lines.joinToString(" | ").take(1_500).ifBlank { "no-matching-lines" }
     }
 
     private fun isEnabled(serviceComponent: String): Boolean {

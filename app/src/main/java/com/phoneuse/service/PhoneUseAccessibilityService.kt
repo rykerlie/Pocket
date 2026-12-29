@@ -54,6 +54,7 @@ class PhoneUseAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        recordLifecycle("connected")
         instance = this
         _connected.value = true
         rebuildOverlay()
@@ -161,11 +162,13 @@ class PhoneUseAccessibilityService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onUnbind(intent: Intent?): Boolean {
+        recordLifecycle("unbind")
         clear()
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
+        recordLifecycle("destroy")
         clear()
         scope.cancel()
         super.onDestroy()
@@ -393,6 +396,20 @@ class PhoneUseAccessibilityService : AccessibilityService() {
 
         /** Times a connection came up (onServiceConnected on any instance); a change means a fresh token. */
         val connections = java.util.concurrent.atomic.AtomicInteger(0)
+        private val lifecycleLock = Any()
+        private val lifecycleEvents = java.util.ArrayDeque<String>()
+
+        private fun recordLifecycle(event: String) {
+            val line = "${android.os.SystemClock.elapsedRealtime()}:$event"
+            synchronized(lifecycleLock) {
+                lifecycleEvents.addLast(line)
+                while (lifecycleEvents.size > 12) lifecycleEvents.removeFirst()
+            }
+        }
+
+        internal fun lifecycleTrace(): String = synchronized(lifecycleLock) {
+            lifecycleEvents.joinToString(",").ifBlank { "no-callback-recorded" }
+        }
 
         @Volatile
         var instance: PhoneUseAccessibilityService? = null

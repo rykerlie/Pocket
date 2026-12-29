@@ -139,7 +139,7 @@ object ShizukuAccessibilityRecovery {
     /** Runs a single Shizuku recovery attempt after the app's normal live-service check fails. */
     suspend fun recoverOnce(context: Context, serviceComponent: ComponentName): String {
         check(hasPermission()) { "Shizuku permission is not granted." }
-        return withTimeout(12_000L) {
+        return withTimeout(45_000L) {
             suspendCancellableCoroutine { continuation ->
                 val args = Shizuku.UserServiceArgs(ComponentName(context, AccessibilityRepairUserService::class.java))
                     .daemon(false).processNameSuffix("accessibility_repair").tag("phoneuse_accessibility_repair").version(4)
@@ -169,6 +169,43 @@ object ShizukuAccessibilityRecovery {
                 }
                 try { Shizuku.bindUserService(args, connection) }
                 catch (e: Exception) { finish("ERROR: ${e.message ?: "Could not start one-shot Shizuku recovery."}") }
+            }
+        }
+    }
+
+    /** Read-only final snapshot after the app's reconnect wait expires. */
+    suspend fun captureFailureEvidence(context: Context, serviceComponent: ComponentName): String {
+        if (!hasPermission()) return "ERROR: Shizuku is unavailable or not authorized."
+        return withTimeout(30_000L) {
+            suspendCancellableCoroutine { continuation ->
+                val args = Shizuku.UserServiceArgs(ComponentName(context, AccessibilityRepairUserService::class.java))
+                    .daemon(false).processNameSuffix("accessibility_repair").tag("phoneuse_accessibility_repair").version(4)
+                val finished = AtomicBoolean(false)
+                lateinit var connection: ServiceConnection
+                fun finish(message: String) {
+                    if (!finished.compareAndSet(false, true)) return
+                    runCatching { Shizuku.unbindUserService(args, connection, true) }
+                    if (continuation.isActive) continuation.resume(message)
+                }
+                connection = object : ServiceConnection {
+                    override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+                        Thread {
+                            val result = runCatching {
+                                IAccessibilityRepairService.Stub.asInterface(binder)?.captureFailureEvidence(serviceComponent.flattenToString())
+                                    ?: "ERROR: Shizuku evidence service did not connect."
+                            }.getOrElse { "ERROR: ${it.message ?: "Could not capture final Accessibility state."}" }
+                            finish(result)
+                        }.apply { this.name = "PhoneUseAccessibilityEvidence"; isDaemon = true; start() }
+                    }
+                    override fun onServiceDisconnected(name: ComponentName?) {
+                        finish("ERROR: Shizuku disconnected before final evidence capture.")
+                    }
+                }
+                continuation.invokeOnCancellation {
+                    if (finished.compareAndSet(false, true)) runCatching { Shizuku.unbindUserService(args, connection, true) }
+                }
+                try { Shizuku.bindUserService(args, connection) }
+                catch (e: Exception) { finish("ERROR: ${e.message ?: "Could not capture final Accessibility state."}") }
             }
         }
     }

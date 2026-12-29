@@ -2,6 +2,7 @@ package com.phoneuse.app
 
 import android.content.ComponentName
 import android.content.Context
+import android.os.Build
 import android.provider.Settings
 import com.phoneuse.service.PhoneUseAccessibilityService
 import com.phoneuse.shizuku.ShizukuAccessibilityRecovery
@@ -23,15 +24,12 @@ internal object AccessibilityFaultSnapshot {
         val liveProbe = runCatching { service?.runtimeHealthProbe() }.getOrNull()
         val shizukuRunning = ShizukuAccessibilityRecovery.isRunning()
         val shizukuPermission = ShizukuAccessibilityRecovery.hasPermission()
-        val monitor = if (shizukuRunning && shizukuPermission) {
-            runCatching { ShizukuAccessibilityRecovery.accessibilityMonitorDiagnostics(context) }
-                .getOrElse { "monitor-diagnostics-error=${it.javaClass.simpleName}:${it.message.orEmpty().take(120)}" }
-        } else {
-            "not-queryable"
-        }
-        return "secureEnabledService=$enabled · globalAccessibility=$globalEnabled · " +
+        val recoveryStatus = if (recoveryConfigured) "one-shot-only" else "not-armed"
+        val device = "${Build.MANUFACTURER}/${Build.DEVICE} android=${Build.VERSION.RELEASE} sdk=${Build.VERSION.SDK_INT}"
+        return "device=$device · secureEnabledService=$enabled · globalAccessibility=$globalEnabled · " +
             "localInstance=${service != null} · localConnection=${PhoneUseAccessibilityService.connected.value} · " +
-            "liveProbe=$liveProbe · shizukuRunning=$shizukuRunning · shizukuPermission=$shizukuPermission · " +
-            "recoverySetting=$recoveryConfigured · monitorTrace={$monitor}"
+            "liveProbe=$liveProbe · lifecycle=${PhoneUseAccessibilityService.lifecycleTrace()} · " +
+            "shizukuRunning=$shizukuRunning · shizukuPermission=$shizukuPermission · " +
+            "recoverySetting=$recoveryConfigured · recoveryMode=$recoveryStatus"
     }
 }

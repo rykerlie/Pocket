@@ -470,16 +470,22 @@ class AgentRunner(
             if (overlay.active) return true
             val id = st.conversation ?: return false
             var engaged = overlay.engage(id, tr("Start: $text", "시작: $text"))
+            var recoveryEvidence: String? = null
             if (!engaged && recoveryEnabled) {
-                val recovery = attemptShizukuRecovery()
-                if (recovery.startsWith("ERROR:")) Log.w(TAG, "could not start accessibility recovery: $recovery")
+                recoveryEvidence = attemptShizukuRecovery()
+                if (recoveryEvidence.startsWith("ERROR:")) Log.w(TAG, "could not start accessibility recovery: $recoveryEvidence")
                 awaitAccessibilityReconnect(PhoneUseAccessibilityService.connected, ACCESSIBILITY_RECOVERY_WAIT_MS)
                 engaged = overlay.engage(id, tr("Start: $text", "시작: $text"))
             }
             if (!engaged) {
                 if (developerDiagnostics) {
                     val snapshot = AccessibilityFaultSnapshot.capture(context, recoveryEnabled)
-                    val detail = "Accessibility unavailable before task start · $snapshot"
+                    val postWaitEvidence = if (recoveryEnabled && ShizukuAccessibilityRecovery.hasPermission()) {
+                        runCatching { ShizukuAccessibilityRecovery.captureFailureEvidence(context, ComponentName(context, PhoneUseAccessibilityService::class.java)) }
+                            .getOrElse { "ERROR: ${it.javaClass.simpleName}:${it.message.orEmpty().take(120)}" }
+                    } else "not-captured"
+                    val recovery = recoveryEvidence?.take(4_000)?.let { " · oneShotRecovery={$it}" }.orEmpty()
+                    val detail = "Accessibility unavailable before task start · $snapshot$recovery · postWaitEvidence={$postWaitEvidence}"
                     Log.w(TAG, detail)
                     overlay.addDebugLine(detail)
                     publishDiagnostic(detail)
@@ -512,7 +518,11 @@ class AgentRunner(
                 }
                 if (developerDiagnostics) {
                     val snapshot = AccessibilityFaultSnapshot.capture(context, recoveryEnabled)
-                    val detail = "Accessibility failure snapshot · $snapshot"
+                    val postWaitEvidence = if (recoveryEnabled && ShizukuAccessibilityRecovery.hasPermission()) {
+                        runCatching { ShizukuAccessibilityRecovery.captureFailureEvidence(context, ComponentName(context, PhoneUseAccessibilityService::class.java)) }
+                            .getOrElse { "ERROR: ${it.javaClass.simpleName}:${it.message.orEmpty().take(120)}" }
+                    } else "not-captured"
+                    val detail = "Accessibility failure snapshot · $snapshot · oneShotRecovery={${recovery.take(4_000)}} · postWaitEvidence={$postWaitEvidence}"
                     Log.w(TAG, detail)
                     overlay.addDebugLine(detail)
                     publishDiagnostic(detail)

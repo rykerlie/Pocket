@@ -387,9 +387,17 @@ class ToolExecutor(
                 recoveredScreen,
             )
         }
-        val cause = recoveryDetail?.takeIf { it.startsWith("ERROR:") }
+        val postWaitEvidence = if (shizukuRecoveryEnabled && context != null && ShizukuAccessibilityRecovery.hasPermission()) {
+            runCatching {
+                ShizukuAccessibilityRecovery.captureFailureEvidence(
+                    context,
+                    android.content.ComponentName(context, PhoneUseAccessibilityService::class.java),
+                )
+            }.getOrElse { "ERROR: ${it.javaClass.simpleName}:${it.message.orEmpty().take(160)}" }
+        } else "not-captured"
+        val cause = (recoveryDetail?.takeIf { it.startsWith("ERROR:") }
             ?: if (shizukuRecoveryEnabled) "Shizuku recovery did not restore a usable Accessibility connection before timeout. $recoveryDetail"
-            else recoveryDetail
+            else recoveryDetail) + " · postWaitEvidence={$postWaitEvidence}"
         val faultSnapshot = context?.let { appContext ->
             runCatching { AccessibilityFaultSnapshot.capture(appContext, shizukuRecoveryEnabled) }
                 .getOrElse { "snapshot-error=${it.javaClass.simpleName}:${it.message.orEmpty().take(160)}" }
