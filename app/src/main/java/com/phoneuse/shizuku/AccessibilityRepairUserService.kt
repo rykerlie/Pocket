@@ -158,6 +158,7 @@ class AccessibilityRepairUserService() : IAccessibilityRepairService.Stub() {
                 (line.contains(component, ignoreCase = true) || line.contains(className, ignoreCase = true)) &&
                     Regex("bind|unbind|connect|disconnect|crash|exception|kill|destroy|start", RegexOption.IGNORE_CASE).containsMatchIn(line)
             }
+            .toList()
             .takeLast(12)
             .map { it.replace(Regex("\\s+"), " ").take(180) }
             .toList()
