@@ -19,6 +19,8 @@ import com.phoneuse.screen.TreeCompressor
 import com.phoneuse.screen.UiNode
 import com.phoneuse.screen.UiElement
 import com.phoneuse.screen.UiElementSource
+import com.phoneuse.service.PhoneUseAccessibilityService
+import com.phoneuse.app.awaitAccessibilityReconnect
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -157,6 +159,8 @@ class ToolExecutor(
     registry: (ToolDeps) -> List<ToolModule> = ToolRegistry::modules,
     /** Settings "Screen control": false leaves the screen tools out of the offered list (see [ScreenGate]). */
     private val screenControl: Boolean = true,
+    /** Wait for the brief Accessibility service reconnect window before reporting it genuinely unavailable. */
+    private val accessibilityReconnectWaitMs: Long = 1_500L,
 ) {
     /** Routes delete and payment approvals always; the setting optionally adds other risk categories. */
     private val confirming: UserGate = ConfirmPolicyGate(gate) { confirmSend }
@@ -382,7 +386,16 @@ class ToolExecutor(
         } catch (e: StaleTarget) {
             screenResult("STOPPED: $STALE Nothing was done.", e.fresh)
         } catch (e: ServiceUnavailableException) {
-            throw e
+            // A Shizuku accessibility rebind can momentarily race a screen tool. Don't turn that brief gap into
+            // "service was turned off"; wait for the connection, then return a fresh screen without replaying an action.
+            val connected = PhoneUseAccessibilityService.connected
+            val reconnected = !connected.value && awaitAccessibilityReconnect(connected, accessibilityReconnectWaitMs)
+            if (reconnected) {
+                val fresh = try { refresh() } catch (_: ServiceUnavailableException) { throw e }
+                screenResult("STOPPED: Accessibility reconnected; nothing was done. Review the fresh screen and retry.", fresh)
+            } else {
+                throw e
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: ArgException) {

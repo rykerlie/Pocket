@@ -84,8 +84,8 @@ jobs:
           DIAGNOSTIC="$(printf '%s' "$VERIFY_OUTPUT" | tr '\n' ' ' | cut -c1-500)"
           echo "::notice title=APK checks::package=$PACKAGE; versionCode=$VERSION_CODE; versionName=$VERSION; signer SHA-256=$CERT; $DIAGNOSTIC"
           test "$PACKAGE" = 'com.phoneuse'
-          test "$VERSION_CODE" = '44'
-          test "$VERSION" = '0.0.44'
+          test "$VERSION_CODE" = '45'
+          test "$VERSION" = '0.0.45'
           test "$CERT" = '51976ef1e91f699cf39639ace8bbe9e9757fdc4e04139c5ebe28bc469f54f70d'
 
       - name: Publish direct APK download
@@ -94,22 +94,22 @@ jobs:
         shell: bash
         run: |
           APK='app/build/outputs/apk/debug/app-debug.apk'
-          RELEASE_APK='OpenPhoneUse-accessibility-diagnosis-v0.0.44.apk'
+          RELEASE_APK='OpenPhoneUse-accessibility-diagnosis-v0.0.45.apk'
           cp "$APK" "$RELEASE_APK"
-          if gh release view v0.0.44 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload v0.0.44 "$RELEASE_APK" --repo "$GITHUB_REPOSITORY"
+          if gh release view v0.0.45 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload v0.0.45 "$RELEASE_APK" --repo "$GITHUB_REPOSITORY"
           else
-            gh release create v0.0.44 "$RELEASE_APK" \
+            gh release create v0.0.45 "$RELEASE_APK" \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title 'OpenPhoneUse 0.0.44' \
-              --notes 'Version 0.0.44 uses the stable live accessibility binding probe to avoid false recovery rebind loops; includes Shizuku shell terminal access and visible Shizuku status. Payments and deletions always require approval; additional risk categories are controlled by the in-app setting.'
+              --title 'OpenPhoneUse 0.0.45' \
+              --notes 'Version 0.0.45 avoids false recovery rebinds and waits for brief accessibility reconnections before failing a phone action; includes Shizuku shell terminal access and visible Shizuku status. Payments and deletions always require approval; additional risk categories are controlled by the in-app setting.'
           fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OpenPhoneUse-accessibility-diagnosis-v0.0.44
+          name: OpenPhoneUse-accessibility-diagnosis-v0.0.45
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
