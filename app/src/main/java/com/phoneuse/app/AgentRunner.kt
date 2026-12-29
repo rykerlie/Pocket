@@ -454,24 +454,24 @@ class AgentRunner(
         _diagnostics.value = emptyList()
         streamingDiagnosticIndex = null
 
-        suspend fun startRecoveryMonitor(): String = if (!recoveryEnabled) {
+        suspend fun attemptShizukuRecovery(): String = if (!recoveryEnabled) {
             "Recovery is not armed in OpenPhoneUse settings."
         } else {
             runCatching {
-                ShizukuAccessibilityRecovery.startMonitoring(
+                ShizukuAccessibilityRecovery.recoverOnce(
                     context,
                     ComponentName(context, PhoneUseAccessibilityService::class.java),
                 )
             }.getOrElse { "ERROR: ${it.javaClass.simpleName}: ${it.message.orEmpty()}" }
         }
 
-        // Shows the overlay; when it cannot bind, start the armed recovery monitor before giving up.
+        // Shows the overlay; when it cannot bind, start the one-shot Shizuku recovery before giving up.
         suspend fun engage(): Boolean {
             if (overlay.active) return true
             val id = st.conversation ?: return false
             var engaged = overlay.engage(id, tr("Start: $text", "시작: $text"))
             if (!engaged && recoveryEnabled) {
-                val recovery = startRecoveryMonitor()
+                val recovery = attemptShizukuRecovery()
                 if (recovery.startsWith("ERROR:")) Log.w(TAG, "could not start accessibility recovery: $recovery")
                 awaitAccessibilityReconnect(PhoneUseAccessibilityService.connected, ACCESSIBILITY_RECOVERY_WAIT_MS)
                 engaged = overlay.engage(id, tr("Start: $text", "시작: $text"))
@@ -491,10 +491,10 @@ class AgentRunner(
             st.watcher = scope.launch {
                 PhoneUseAccessibilityService.connected.first { !it }
                 val disconnectedAt = System.nanoTime()
-                // Re-arm the monitor at the actual disconnect as well as when it is enabled in Settings.
-                val recovery = startRecoveryMonitor()
+                // Attempt recovery at the actual live-connection loss; Settings alone never starts recovery.
+                val recovery = attemptShizukuRecovery()
                 if (recovery.startsWith("ERROR:")) Log.w(TAG, "could not start accessibility recovery: $recovery")
-                // Shizuku recovery deliberately unbinds this service briefly; don't cancel a task for that transition.
+                // One-shot Shizuku recovery may briefly rebind this service; don't cancel a task for that transition.
                 val waitMs = if (recoveryEnabled) ACCESSIBILITY_RECOVERY_WAIT_MS else ACCESSIBILITY_RECONNECT_GRACE_MS
                 val reconnected = awaitAccessibilityReconnect(PhoneUseAccessibilityService.connected, waitMs)
                 if (reconnected) {
@@ -1185,14 +1185,8 @@ class AgentRunner(
         const val RESULT_LINGER_MS = 2000L
         const val TITLE_CHARS = 30
         const val TIPS_PER_APP = 3
-        val SERVICE_LOST: String get() = tr(
-            "Accessibility disconnected and did not recover automatically in time.",
-            "접근성 연결이 끊겼고 제한 시간 안에 자동으로 복구되지 않았어요.",
-        )
-        val NO_SERVICE: String get() = tr(
-            "Accessibility connection is unavailable. Check whether OpenPhoneUse is enabled in Android Accessibility settings.",
-            "접근성 연결을 사용할 수 없어요. Android 접근성 설정에서 OpenPhoneUse가 켜져 있는지 확인해 주세요.",
-        )
+        val SERVICE_LOST: String get() = tr("Accessibility service was turned off", "접근성 서비스가 꺼졌어요")
+        val NO_SERVICE: String get() = tr("Please turn on the accessibility service", "접근성 서비스를 켜주세요")
         val NOT_SIGNED_IN: String get() = tr("Sign in or add an API key in Settings", "설정에서 로그인하거나 API 키를 넣어 주세요")
         val CANCELLED: String get() = tr("Stopped", "중단됨")
         val ERROR: String get() = tr("Something went wrong", "오류가 발생했어요")

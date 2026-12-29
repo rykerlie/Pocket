@@ -29,7 +29,7 @@ object ShizukuAccessibilityRecovery {
     suspend fun stopMonitoring(context: Context) {
         if (!hasPermission()) return
         val args = Shizuku.UserServiceArgs(ComponentName(context, AccessibilityRepairUserService::class.java))
-            .daemon(true).processNameSuffix("accessibility_repair").tag("phoneuse_accessibility_repair").version(3)
+            .daemon(true).processNameSuffix("accessibility_repair").tag("phoneuse_accessibility_repair").version(4)
         runCatching { Shizuku.unbindUserService(args, null, true) }
     }
 
@@ -38,7 +38,7 @@ object ShizukuAccessibilityRecovery {
         return withTimeout(12_000L) {
             suspendCancellableCoroutine { continuation ->
                 val args = Shizuku.UserServiceArgs(ComponentName(context, AccessibilityRepairUserService::class.java))
-                    .daemon(true).processNameSuffix("accessibility_repair").tag("phoneuse_accessibility_repair").version(3)
+                    .daemon(true).processNameSuffix("accessibility_repair").tag("phoneuse_accessibility_repair").version(4)
                 val done = AtomicBoolean(false)
                 lateinit var connection: ServiceConnection
                 fun finish(message: String) {
@@ -69,7 +69,7 @@ object ShizukuAccessibilityRecovery {
         return withTimeout(130_000L) {
             suspendCancellableCoroutine { continuation ->
                 val args = Shizuku.UserServiceArgs(ComponentName(context, AccessibilityRepairUserService::class.java))
-                    .daemon(true).processNameSuffix("accessibility_repair").tag("phoneuse_accessibility_repair").version(3)
+                    .daemon(true).processNameSuffix("accessibility_repair").tag("phoneuse_accessibility_repair").version(4)
                 val done = AtomicBoolean(false)
                 lateinit var connection: ServiceConnection
                 fun finish(message: String) {
@@ -105,7 +105,7 @@ object ShizukuAccessibilityRecovery {
         return withTimeout(5_000L) {
             suspendCancellableCoroutine { continuation ->
                 val args = Shizuku.UserServiceArgs(ComponentName(context, AccessibilityRepairUserService::class.java))
-                    .daemon(true).processNameSuffix("accessibility_repair").tag("phoneuse_accessibility_repair").version(3)
+                    .daemon(true).processNameSuffix("accessibility_repair").tag("phoneuse_accessibility_repair").version(4)
                 val done = AtomicBoolean(false)
                 lateinit var connection: ServiceConnection
                 fun finish(message: String) {
@@ -136,13 +136,50 @@ object ShizukuAccessibilityRecovery {
         }
     }
 
+    /** Runs a single Shizuku recovery attempt after the app's normal live-service check fails. */
+    suspend fun recoverOnce(context: Context, serviceComponent: ComponentName): String {
+        check(hasPermission()) { "Shizuku permission is not granted." }
+        return withTimeout(12_000L) {
+            suspendCancellableCoroutine { continuation ->
+                val args = Shizuku.UserServiceArgs(ComponentName(context, AccessibilityRepairUserService::class.java))
+                    .daemon(false).processNameSuffix("accessibility_repair").tag("phoneuse_accessibility_repair").version(4)
+                val finished = AtomicBoolean(false)
+                lateinit var connection: ServiceConnection
+                fun finish(message: String) {
+                    if (!finished.compareAndSet(false, true)) return
+                    runCatching { Shizuku.unbindUserService(args, connection, true) }
+                    if (continuation.isActive) continuation.resume(message)
+                }
+                connection = object : ServiceConnection {
+                    override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+                        Thread {
+                            val result = runCatching {
+                                IAccessibilityRepairService.Stub.asInterface(binder)?.recoverOnce(serviceComponent.flattenToString())
+                                    ?: "ERROR: Shizuku recovery service did not connect."
+                            }.getOrElse { "ERROR: ${it.message ?: "Shizuku recovery failed."}" }
+                            finish(result)
+                        }.apply { this.name = "PhoneUseShizukuRecovery"; isDaemon = true; start() }
+                    }
+                    override fun onServiceDisconnected(name: ComponentName?) {
+                        finish("ERROR: Shizuku disconnected before recovery completed.")
+                    }
+                }
+                continuation.invokeOnCancellation {
+                    if (finished.compareAndSet(false, true)) runCatching { Shizuku.unbindUserService(args, connection, true) }
+                }
+                try { Shizuku.bindUserService(args, connection) }
+                catch (e: Exception) { finish("ERROR: ${e.message ?: "Could not start one-shot Shizuku recovery."}") }
+            }
+        }
+    }
+
     suspend fun restore(context: Context, serviceComponent: ComponentName): String {
         check(hasPermission()) { "Shizuku permission is not granted." }
         return withTimeout(12_000L) {
             suspendCancellableCoroutine { continuation ->
                 val args = Shizuku.UserServiceArgs(
                     ComponentName(context, AccessibilityRepairUserService::class.java),
-                ).daemon(false).processNameSuffix("accessibility_repair").tag("phoneuse_accessibility_repair").version(3)
+                ).daemon(false).processNameSuffix("accessibility_repair").tag("phoneuse_accessibility_repair").version(4)
                 val finished = AtomicBoolean(false)
                 lateinit var connection: ServiceConnection
 

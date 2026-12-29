@@ -85,6 +85,25 @@ class AccessibilityRepairUserService() : IAccessibilityRepairService.Stub() {
         }
     }
 
+    /** One-shot recovery, invoked only after OpenPhoneUse detects that its live service is unavailable. */
+    override fun recoverOnce(serviceComponent: String): String {
+        if (!COMPONENT.matches(serviceComponent)) return "ERROR: Invalid accessibility service component."
+        val global = runCommand(listOf("/system/bin/settings", "--user", "current", "get", "secure", "accessibility_enabled"))
+            ?: return "ERROR: Could not read Android Accessibility state; no changes made."
+        if (global.second != 0) return "ERROR: Could not read Android Accessibility state; no changes made."
+        if (global.first.trim() != "1") return "SKIPPED: Android Accessibility is globally off; preserving that choice."
+        val services = runCommand(listOf("/system/bin/settings", "--user", "current", "get", "secure", "enabled_accessibility_services"))
+            ?: return "ERROR: Could not read enabled services; no changes made."
+        if (services.second != 0) return "ERROR: Could not read enabled services; no changes made."
+        val enabled = services.first.trim().split(':').any { it.equals(serviceComponent, ignoreCase = true) }
+        if (!enabled) return repair(serviceComponent)
+        return when (runtimeHealth(serviceComponent)) {
+            AccessibilityRuntimeHealth.HEALTHY -> "NO_ACTION: Accessibility connection is already healthy."
+            AccessibilityRuntimeHealth.UNKNOWN -> "SKIPPED: Could not confirm the live service state; no settings changed."
+            AccessibilityRuntimeHealth.UNHEALTHY -> forceRebind(serviceComponent)
+        }
+    }
+
     private fun isEnabled(serviceComponent: String): Boolean {
         return try {
             val process = ProcessBuilder(

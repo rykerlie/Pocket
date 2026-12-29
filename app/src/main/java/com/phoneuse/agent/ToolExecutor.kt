@@ -363,7 +363,7 @@ class ToolExecutor(
         val recoveryDetail = if (shizukuRecoveryEnabled && context != null) {
             val component = android.content.ComponentName(context, PhoneUseAccessibilityService::class.java)
             runCatching {
-                ShizukuAccessibilityRecovery.startMonitoring(context, component)
+                ShizukuAccessibilityRecovery.recoverOnce(context, component)
             }.getOrElse { "ERROR: ${it.javaClass.simpleName}: ${it.message.orEmpty()}" }
         } else if (!shizukuRecoveryEnabled) {
             "Recovery is not armed in OpenPhoneUse settings."

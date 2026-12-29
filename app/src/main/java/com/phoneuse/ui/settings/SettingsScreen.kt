@@ -4,7 +4,6 @@ import com.phoneuse.understand.UnderstandScheduler
 import com.phoneuse.understand.UnderstandText
 import com.phoneuse.i18n.tr
 import android.content.ActivityNotFoundException
-import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -86,7 +85,6 @@ import com.phoneuse.app.ReasoningEffort
 import com.phoneuse.app.ModelProviders
 import com.phoneuse.app.SettingsStore
 import com.phoneuse.app.ThemeMode
-import com.phoneuse.service.PhoneUseAccessibilityService
 import com.phoneuse.shizuku.ShizukuAccessibilityRecovery
 import rikka.shizuku.Shizuku
 import com.phoneuse.ui.chat.DeleteDialog
@@ -244,24 +242,6 @@ fun SettingsScreen(
         }
     }
 
-    suspend fun startAutomaticShizukuRecovery() {
-        if (!shizukuRecovery) return
-        if (!ShizukuAccessibilityRecovery.isRunning()) {
-            shizukuMessage = tr("Start Shizuku to enable automatic recovery.", "Start Shizuku to enable automatic recovery.")
-            return
-        }
-        if (!ShizukuAccessibilityRecovery.hasPermission()) {
-            ShizukuAccessibilityRecovery.requestPermission()
-            return
-        }
-        shizukuMessage = ShizukuAccessibilityRecovery.startMonitoring(
-            context, ComponentName(context, PhoneUseAccessibilityService::class.java),
-        ).let { if (it == "MONITORING") tr("Automatic recovery is active while Shizuku is running.", "Automatic recovery is active while Shizuku is running.") else it.removePrefix("ERROR: ") }
-    }
-
-    LaunchedEffect(resumeTick, shizukuRecovery) {
-        if (shizukuRecovery) startAutomaticShizukuRecovery()
-    }
 
     DisposableEffect(context, scope, shizukuRecovery) {
         val listener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
@@ -374,7 +354,7 @@ fun SettingsScreen(
                 )
                 SwitchRow(
                     tr("Shizuku Accessibility recovery", "Shizuku 접근성 복구"),
-                    tr("Optional automatic recovery. While enabled and Shizuku is running with permission, OpenPhoneUse is restored if Android removes it and its accessibility connection is periodically checked. If the connection breaks, only OpenPhoneUse is restarted; other enabled accessibility services are preserved. Turn this off before intentionally disabling Accessibility.", "Optional automatic recovery. While enabled and Shizuku is running with permission, OpenPhoneUse is restored if Android removes it and its accessibility connection is periodically checked. If the connection breaks, only OpenPhoneUse is restarted; other enabled accessibility services are preserved. Turn this off before intentionally disabling Accessibility."),
+                    tr("When enabled, Shizuku is used only after OpenPhoneUse detects that its Accessibility connection is unavailable. It makes one recovery attempt, then OpenPhoneUse checks whether the connection returned. Shizuku must be running and authorized. Android's global Accessibility setting is never turned on automatically.", "When enabled, Shizuku is used only after OpenPhoneUse detects that its Accessibility connection is unavailable. It makes one recovery attempt, then OpenPhoneUse checks whether the connection returned. Shizuku must be running and authorized. Android's global Accessibility setting is never turned on automatically."),
                     shizukuRecovery,
                 ) { enabled ->
                     if (enabled && !accessibilityOn) {
