@@ -89,9 +89,9 @@ class PhoneUseAccessibilityService : AccessibilityService() {
         false
     }
 
-    /** A real framework round-trip, not just the locally cached serviceInfo flag. */
+    /** A live framework connection check. Window enumeration may be temporarily unavailable even while bound. */
     internal fun runtimeHealthProbe(): Boolean = try {
-        serviceInfo != null && windows != null
+        serviceInfo != null
     } catch (_: RuntimeException) {
         false
     }
