@@ -5,15 +5,21 @@ import android.content.Context
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.IBinder
+import android.os.SystemClock
 import rikka.shizuku.Shizuku
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 
 object ShizukuAccessibilityRecovery {
     const val PERMISSION_REQUEST = 8417
     const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
+    private val recoveryMutex = Mutex()
+    private var lastRecoveryElapsed: Long = 0L
+    private var lastRecoveryResult: String? = null
 
     fun isRunning(): Boolean = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
 
@@ -137,9 +143,11 @@ object ShizukuAccessibilityRecovery {
     }
 
     /** Runs a single Shizuku recovery attempt after the app's normal live-service check fails. */
-    suspend fun recoverOnce(context: Context, serviceComponent: ComponentName): String {
+    suspend fun recoverOnce(context: Context, serviceComponent: ComponentName): String = recoveryMutex.withLock {
+        val now = SystemClock.elapsedRealtime()
+        lastRecoveryResult?.takeIf { now - lastRecoveryElapsed < 15_000L }?.let { return@withLock "DUPLICATE: reused recent one-shot result; $it" }
         check(hasPermission()) { "Shizuku permission is not granted." }
-        return withTimeout(45_000L) {
+        val result = withTimeout(12_000L) {
             suspendCancellableCoroutine { continuation ->
                 val args = Shizuku.UserServiceArgs(ComponentName(context, AccessibilityRepairUserService::class.java))
                     .daemon(false).processNameSuffix("accessibility_repair").tag("phoneuse_accessibility_repair").version(4)
@@ -171,6 +179,9 @@ object ShizukuAccessibilityRecovery {
                 catch (e: Exception) { finish("ERROR: ${e.message ?: "Could not start one-shot Shizuku recovery."}") }
             }
         }
+        lastRecoveryElapsed = SystemClock.elapsedRealtime()
+        lastRecoveryResult = result
+        result
     }
 
     /** Read-only final snapshot after the app's reconnect wait expires. */

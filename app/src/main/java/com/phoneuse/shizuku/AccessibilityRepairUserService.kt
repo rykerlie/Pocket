@@ -90,23 +90,20 @@ class AccessibilityRepairUserService() : IAccessibilityRepairService.Stub() {
         if (!COMPONENT.matches(serviceComponent)) return "ERROR: Invalid accessibility service component."
         val startedWall = System.currentTimeMillis()
         val startedElapsed = android.os.SystemClock.elapsedRealtime()
-        val before = recoveryState(serviceComponent)
         val global = readSetting("accessibility_enabled")
         val services = readSetting("enabled_accessibility_services")
+        val listedBefore = services?.split(':')?.any { it.equals(serviceComponent, ignoreCase = true) } ?: false
         val action = when {
             global == null || services == null -> "SKIPPED: settings-read-failed; no changes made"
             global != "1" -> "SKIPPED: global-accessibility-off; preserved user choice"
-            services.split(':').none { it.equals(serviceComponent, ignoreCase = true) } -> repair(serviceComponent)
-            else -> when (runtimeHealth(serviceComponent)) {
-                AccessibilityRuntimeHealth.HEALTHY -> "NO_ACTION: live connection already healthy"
-                AccessibilityRuntimeHealth.UNKNOWN -> "SKIPPED: live health unknown; no settings changed"
-                AccessibilityRuntimeHealth.UNHEALTHY -> forceRebind(serviceComponent)
-            }
+            !listedBefore -> repair(serviceComponent)
+            else -> forceRebind(serviceComponent)
         }
-        val after = recoveryState(serviceComponent)
-        val logs = filteredRecoveryLog(serviceComponent)
+        val globalAfter = readSetting("accessibility_enabled") ?: "unreadable"
+        val servicesAfter = readSetting("enabled_accessibility_services")
+        val listedAfter = servicesAfter?.split(':')?.any { it.equals(serviceComponent, ignoreCase = true) } ?: false
         val elapsed = android.os.SystemClock.elapsedRealtime() - startedElapsed
-        return "ONE_SHOT_ACCESSIBILITY_EVIDENCE{wallMs=$startedWall;elapsedMs=$startedElapsed;durationMs=$elapsed;before={$before};action=$action;after={$after};filteredLog={$logs}}"
+        return "ONE_SHOT_ACCESSIBILITY_RECOVERY{wallMs=$startedWall;elapsedMs=$startedElapsed;durationMs=$elapsed;before={global=$global;listed=$listedBefore};action=$action;immediateAfter={global=$globalAfter;listed=$listedAfter}}"
     }
 
     override fun captureFailureEvidence(serviceComponent: String): String {
