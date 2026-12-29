@@ -97,7 +97,16 @@ class AccessibilityRepairUserService() : IAccessibilityRepairService.Stub() {
             global == null || services == null -> "SKIPPED: settings-read-failed; no changes made"
             global != "1" -> "SKIPPED: global-accessibility-off; preserved user choice"
             !listedBefore -> repair(serviceComponent)
-            else -> forceRebind(serviceComponent)
+            // The app's live Accessibility probe has already failed before Shizuku is called. Cross-check
+            // the independent framework state, but never toggle an enabled service here: that can tear down
+            // a possibly recovering binding and remove its accessibility-owned overlay windows.
+            else -> {
+                val frameworkHealth = runtimeHealth(serviceComponent)
+                "SKIPPED: service-already-listed; no settings write or forced rebind; " +
+                    "frameworkHealth=$frameworkHealth; healthEvidence={$lastHealthReport}; " +
+                    "hypothesis=app-live-probe-failed-while-enabled-entry-remains; " +
+                    "alternatives=framework-unbound-or-crashed,probe-false-negative,process-or-OEM-binding-loss"
+            }
         }
         val globalAfter = readSetting("accessibility_enabled") ?: "unreadable"
         val servicesAfter = readSetting("enabled_accessibility_services")
