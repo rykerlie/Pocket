@@ -247,7 +247,7 @@ fun SettingsScreen(
         val listener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
             if (requestCode == ShizukuAccessibilityRecovery.PERMISSION_REQUEST) {
                 if (grantResult == PackageManager.PERMISSION_GRANTED && shizukuRecovery) {
-                    scope.launch { startAutomaticShizukuRecovery() }
+                    shizukuMessage = tr("Shizuku authorized. Recovery will run only after Accessibility is unavailable.", "Shizuku authorized. Recovery will run only after Accessibility is unavailable.")
                 } else {
                     shizukuMessage = tr("Shizuku permission was not granted. Nothing changed.", "Shizuku permission was not granted. Nothing changed.")
                 }
@@ -365,6 +365,9 @@ fun SettingsScreen(
                         scope.launch {
                             if (!enabled) ShizukuAccessibilityRecovery.stopMonitoring(context)
                             settings.setShizukuAccessibilityRecovery(enabled)
+                            if (enabled && ShizukuAccessibilityRecovery.isRunning() && !ShizukuAccessibilityRecovery.hasPermission()) {
+                                ShizukuAccessibilityRecovery.requestPermission()
+                            }
                         }
                     }
                 }
