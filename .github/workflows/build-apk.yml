@@ -84,8 +84,8 @@ jobs:
           DIAGNOSTIC="$(printf '%s' "$VERIFY_OUTPUT" | tr '\n' ' ' | cut -c1-500)"
           echo "::notice title=APK checks::package=$PACKAGE; versionCode=$VERSION_CODE; versionName=$VERSION; signer SHA-256=$CERT; $DIAGNOSTIC"
           test "$PACKAGE" = 'com.phoneuse'
-          test "$VERSION_CODE" = '46'
-          test "$VERSION" = '0.0.46'
+          test "$VERSION_CODE" = '47'
+          test "$VERSION" = '0.0.47'
           test "$CERT" = '51976ef1e91f699cf39639ace8bbe9e9757fdc4e04139c5ebe28bc469f54f70d'
 
       - name: Publish direct APK download
@@ -94,22 +94,22 @@ jobs:
         shell: bash
         run: |
           APK='app/build/outputs/apk/debug/app-debug.apk'
-          RELEASE_APK='OpenPhoneUse-accessibility-diagnosis-v0.0.46.apk'
+          RELEASE_APK='OpenPhoneUse-accessibility-diagnosis-v0.0.47.apk'
           cp "$APK" "$RELEASE_APK"
-          if gh release view v0.0.46 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload v0.0.46 "$RELEASE_APK" --repo "$GITHUB_REPOSITORY"
+          if gh release view v0.0.47 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload v0.0.47 "$RELEASE_APK" --repo "$GITHUB_REPOSITORY"
           else
-            gh release create v0.0.46 "$RELEASE_APK" \
+            gh release create v0.0.47 "$RELEASE_APK" \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title 'OpenPhoneUse 0.0.46' \
-              --notes 'Version 0.0.46 adds Shizuku monitor health probes and force-rebind outcomes to the developer task diagnostics on accessibility disconnect/reconnect; keeps recovery behavior unchanged. Payments and deletions always require approval; additional risk categories are controlled by the in-app setting.'
+              --title 'OpenPhoneUse 0.0.47' \
+              --notes 'Version 0.0.47 starts the armed Shizuku Accessibility recovery monitor on service failures, verifies recovery with a fresh screen, and avoids replaying interrupted actions. Payments and deletions always require approval; additional risk categories are controlled by the in-app setting.'
           fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OpenPhoneUse-accessibility-diagnosis-v0.0.46
+          name: OpenPhoneUse-accessibility-diagnosis-v0.0.47
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7

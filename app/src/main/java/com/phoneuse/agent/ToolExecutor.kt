@@ -20,7 +20,7 @@ import com.phoneuse.screen.UiNode
 import com.phoneuse.screen.UiElement
 import com.phoneuse.screen.UiElementSource
 import com.phoneuse.service.PhoneUseAccessibilityService
-import com.phoneuse.app.awaitAccessibilityReconnect
+import com.phoneuse.shizuku.ShizukuAccessibilityRecovery
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -150,7 +150,7 @@ class ToolExecutor(
     /** A routine run's saved message: user_authorized then skips SEND only for exactly it (see [FixedSend]). */
     val fixedSend: FixedSend? = null,
     /** The app context, for modules that read the phone themselves (see [ToolDeps.context]); null in unit tests. */
-    appContext: android.content.Context? = null,
+    private val appContext: android.content.Context? = null,
     /** The app's shared HTTP client for modules that make network requests. */
     private val http: OkHttpClient? = null,
     /** Settings "AI 안전 검사": the acting model's inline risk declaration counts (see [RiskJudge]); false = keywords only. */
@@ -159,8 +159,10 @@ class ToolExecutor(
     registry: (ToolDeps) -> List<ToolModule> = ToolRegistry::modules,
     /** Settings "Screen control": false leaves the screen tools out of the offered list (see [ScreenGate]). */
     private val screenControl: Boolean = true,
-    /** Wait for the brief Accessibility service reconnect window before reporting it genuinely unavailable. */
+    /** Wait for the Accessibility service to reconnect after a monitor-triggered repair. */
     private val accessibilityReconnectWaitMs: Long = 1_500L,
+    /** Recovery is opt-in; only start Shizuku repair when this setting was enabled for the run. */
+    private val shizukuRecoveryEnabled: Boolean = false,
 ) {
     /** Routes delete and payment approvals always; the setting optionally adds other risk categories. */
     private val confirming: UserGate = ConfirmPolicyGate(gate) { confirmSend }
@@ -329,7 +331,11 @@ class ToolExecutor(
 
     suspend fun observe(): ToolResult {
         markThirdParty()
-        return screenResult("", refresh())
+        return try {
+            screenResult("", refresh())
+        } catch (e: ServiceUnavailableException) {
+            recoverAfterUnavailable(e)
+        }
     }
 
     /**
@@ -347,6 +353,42 @@ class ToolExecutor(
         } finally {
             helperCall = false
         }
+    }
+
+    /** Attempt the user's already-armed Shizuku recovery and verify it by reading a fresh screen. */
+    private suspend fun recoverAfterUnavailable(original: ServiceUnavailableException): ToolResult {
+        val connected = PhoneUseAccessibilityService.connected
+        val recoveryDetail = if (shizukuRecoveryEnabled && appContext != null) {
+            val component = android.content.ComponentName(appContext, PhoneUseAccessibilityService::class.java)
+            runCatching {
+                ShizukuAccessibilityRecovery.startMonitoring(appContext, component)
+            }.getOrElse { "ERROR: ${it.javaClass.simpleName}: ${it.message.orEmpty()}" }
+        } else if (!shizukuRecoveryEnabled) {
+            "Recovery is not armed in OpenPhoneUse settings."
+        } else {
+            "App context is unavailable; recovery could not be started."
+        }
+
+        var fresh: CompressedScreen? = null
+        kotlinx.coroutines.withTimeoutOrNull(accessibilityReconnectWaitMs) {
+            while (fresh == null) {
+                if (connected.value) {
+                    fresh = try { refresh() } catch (_: ServiceUnavailableException) { null }
+                }
+                if (fresh == null) delay(200L)
+            }
+        }
+        val recoveredScreen = fresh
+        if (recoveredScreen != null) {
+            return screenResult(
+                "STOPPED: Accessibility recovered; the interrupted action was not replayed. Review this fresh screen before retrying.",
+                recoveredScreen,
+            )
+        }
+        val cause = recoveryDetail?.takeIf { it.startsWith("ERROR:") }
+            ?: if (shizukuRecoveryEnabled) "Shizuku recovery did not restore a usable Accessibility connection before timeout. $recoveryDetail"
+            else recoveryDetail
+        throw ServiceUnavailableException(cause ?: original.message ?: "Accessibility connection is unavailable.")
     }
 
     private suspend fun executeInner(call: InputItem.FunctionCall, current: CompressedScreen?): ToolResult =
@@ -386,16 +428,7 @@ class ToolExecutor(
         } catch (e: StaleTarget) {
             screenResult("STOPPED: $STALE Nothing was done.", e.fresh)
         } catch (e: ServiceUnavailableException) {
-            // A Shizuku accessibility rebind can momentarily race a screen tool. Don't turn that brief gap into
-            // "service was turned off"; wait for the connection, then return a fresh screen without replaying an action.
-            val connected = PhoneUseAccessibilityService.connected
-            val reconnected = !connected.value && awaitAccessibilityReconnect(connected, accessibilityReconnectWaitMs)
-            if (reconnected) {
-                val fresh = try { refresh() } catch (_: ServiceUnavailableException) { throw e }
-                screenResult("STOPPED: Accessibility reconnected; nothing was done. Review the fresh screen and retry.", fresh)
-            } else {
-                throw e
-            }
+            if (call.name in SCREEN_TOOLS) recoverAfterUnavailable(e) else throw e
         } catch (e: CancellationException) {
             throw e
         } catch (e: ArgException) {

@@ -183,7 +183,7 @@ class AgentLoop(
         } catch (e: CancellationException) {
             throw e
         } catch (e: ServiceUnavailableException) {
-            AgentEvent.Failed(tr("Accessibility service was turned off", "접근성 서비스가 꺼졌어요"))
+            AgentEvent.Failed(tr("Accessibility unavailable: ${e.message ?: "connection lost"}", "접근성 서비스를 사용할 수 없어요: ${e.message ?: "연결이 끊겼어요"}"))
         } catch (e: Fail) {
             AgentEvent.Failed(e.message, e.code)
         } catch (e: Exception) {

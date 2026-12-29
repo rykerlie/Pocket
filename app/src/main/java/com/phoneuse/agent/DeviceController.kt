@@ -18,7 +18,7 @@ data class ScreenMark(val index: Int, val bounds: Bounds, val label: String? = n
 
 data class AppInfo(val packageName: String, val label: String)
 
-class ServiceUnavailableException : Exception("accessibility service unavailable")
+class ServiceUnavailableException(detail: String = "Accessibility connection is unavailable.") : Exception(detail)
 
 /** An action waited while the user used voice input, so the screen it was aimed at may be gone. */
 class ScreenInterruptedException : Exception("screen changed during voice input")
