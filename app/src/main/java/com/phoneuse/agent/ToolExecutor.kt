@@ -429,7 +429,14 @@ class ToolExecutor(
         } catch (e: StaleTarget) {
             screenResult("STOPPED: $STALE Nothing was done.", e.fresh)
         } catch (e: ServiceUnavailableException) {
-            if (call.name in SCREEN_TOOLS) recoverAfterUnavailable(e) else throw e
+            when {
+                call.name in SCREEN_TOOLS -> recoverAfterUnavailable(e)
+                call.name == "list_apps" -> {
+                    recoverAfterUnavailable(e)
+                    dispatch(call, parseArgs(call.argumentsJson), null)
+                }
+                else -> throw e
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: ArgException) {

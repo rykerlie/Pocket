@@ -407,12 +407,13 @@ class AgentLoopTest {
     @Test fun serviceLossFailsWithMessage() = runTest {
         val dev = FakeDeviceController(listOf(snap))
         val model = FakeModelClient(listOf(tap()))
-        dev.throwOnTap = ServiceUnavailableException("Shizuku recovery did not restore the connection.")
+        dev.throwOnTap = ServiceUnavailableException("accessibility service unavailable")
         val events = rig(model, dev = dev).loop.run(emptyList(), "t", observeFirst = true).toList()
         assertEquals(
-            AgentEvent.Failed("접근성 서비스를 사용할 수 없어요: Shizuku recovery did not restore the connection."),
+            AgentEvent.Failed("접근성 서비스를 사용할 수 없어요: Recovery is not armed in OpenPhoneUse settings."),
             events.last(),
         )
+        assertTrue(events.any { it is AgentEvent.Trace && it.verbatim.contains("Recovery is not armed") })
     }
 
     @Test fun stepLimit() = runTest {

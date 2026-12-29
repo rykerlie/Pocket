@@ -478,6 +478,14 @@ class AgentLoop(
                             else -> "returned"
                         }
                     }
+                } catch (e: ServiceUnavailableException) {
+                    resultKind = "error"
+                    emit(AgentEvent.Trace(
+                        "Tool response · ${call.name} · error · accessibility unavailable",
+                        "TOOL RESPONSE · ${call.name}\nERROR: ${e.message ?: "Accessibility connection is unavailable."}",
+                        DiagnosticKind.TOOL_OUTPUT,
+                    ))
+                    throw e
                 } finally {
                     onDebug?.invoke("Tool result ← ${call.name} $resultKind · ${(System.nanoTime() - toolStartedNs) / 1_000_000}ms")
                 }

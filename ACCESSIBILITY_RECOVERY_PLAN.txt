@@ -43,7 +43,7 @@ Implementation status
 Implemented, not yet build-verified:
 - ToolExecutor now starts the existing Shizuku monitor at an Accessibility failure when recovery is armed, then waits for the connection and verifies recovery by reading a fresh screen.
 - The interrupted action is never replayed; a successful recovery returns the fresh screen so the agent can reconsider the action.
-- Recovery-disabled and monitor-start failures are carried as specific failure details instead of asserting that Android turned Accessibility off.
+- Recovery-disabled and monitor-start failures are carried as specific failure details instead of asserting that Android turned Accessibility off. The list_apps read is also routed through recovery; it alone is retried after recovery because it is read-only. Failed tool details are preserved in Developer diagnostics.
 - AgentLoop's generic failure wording now says Accessibility is unavailable, not definitively turned off.
 - Added focused assertions for reporting the recovery-not-armed reason and preserving a detailed service-failure reason.
 
