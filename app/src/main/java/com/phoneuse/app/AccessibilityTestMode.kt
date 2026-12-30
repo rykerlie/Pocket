@@ -26,7 +26,9 @@ object AccessibilityTestMode {
         private set
 
     fun initialize(context: Context) {
-        current = read(context)
+        // Test-only controls were removed from Settings; clear any values left by prior diagnostic builds.
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+        current = Options()
     }
 
     fun read(context: Context): Options {

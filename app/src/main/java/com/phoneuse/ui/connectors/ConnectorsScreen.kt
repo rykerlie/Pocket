@@ -552,7 +552,7 @@ private fun GoogleDialog(
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (connected) {
                     Text(tr("Connected", "연결됨") + (email?.let { " · $it" } ?: ""), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.success)
-                    Text(tr("Uses Gmail reading and drafts, and Drive search. Sending mail is always confirmed.", "Gmail 읽기·초안, 드라이브 검색을 써요. 메일 보내기는 항상 확인받아요."), fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub)
+                    Text(tr("Uses Gmail reading and drafts, and can search, organize, and upload Drive files. Drive changes and sending mail always ask first.", "Gmail 읽기·초안, 드라이브 검색을 써요. 메일 보내기는 항상 확인받아요."), fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub)
                 }
                 Text(
                     GoogleOAuth.GUIDE,

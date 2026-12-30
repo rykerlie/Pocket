@@ -35,7 +35,7 @@ import java.io.IOException
 import java.util.Base64
 
 /**
- * The Google connector's tools: gmail_search, gmail_read, gmail_draft, gmail_send, drive_search, drive_read_text.
+ * The Google connector's tools: Gmail read/draft/send and Google Drive search/read/folder/move/upload.
  * gmail_draft only saves a draft (and shows the draft card); gmail_send always asks SEND first and then sends via
  * drafts.send, reusing the draft gmail_draft made for the same mail.
  */
@@ -73,6 +73,9 @@ class GoogleTools(private val api: GoogleApi) {
             "q" to "Words to look for.",
         ),
         spec("drive_read_text", "Read a Google Drive file (from drive_search) as text: Docs, Sheets (CSV), Slides and text files.", "id" to "File id."),
+        spec("drive_create_folder", "Create a folder in Google Drive. Requires user confirmation.", "name" to "New folder name.", "parent_id" to "Optional parent folder id."),
+        spec("drive_move_file", "Move a Google Drive file into another folder. Requires user confirmation.", "id" to "File id from Drive search.", "parent_id" to "Destination folder id."),
+        spec("drive_upload_phone_file", "Upload one readable file from /storage/emulated/0 to Drive. Requires user confirmation.", "path" to "Absolute phone file path under /storage/emulated/0.", "parent_id" to "Optional destination folder id."),
     )
 
     val names: Set<String> = specs.mapTo(HashSet()) { it.name }
@@ -96,6 +99,31 @@ class GoogleTools(private val api: GoogleApi) {
             "drive_read_text" -> {
                 val (fileName, text) = api.readDriveText(args.need("id")) ?: return fail("텍스트로 읽을 수 없는 파일이에요")
                 ok("# $fileName\n$text")
+            }
+            "drive_create_folder" -> {
+                val name = args.need("name")
+                val parent = args.str("parent_id")
+                if (!gate.confirm(RiskCategory.CHANGE, "Create Drive folder: $name${parent?.let { " in $it" }.orEmpty()}")) return cancelled()
+                val folder = api.createDriveFolder(name, parent)
+                ok("Created Drive folder ${folder.name} [${folder.id}]")
+            }
+            "drive_move_file" -> {
+                val id = args.need("id")
+                val parent = args.need("parent_id")
+                if (!gate.confirm(RiskCategory.CHANGE, "Move Drive file $id to folder $parent")) return cancelled()
+                val moved = api.moveDriveFile(id, parent)
+                ok("Moved Drive file ${moved.name} [${moved.id}]")
+            }
+            "drive_upload_phone_file" -> {
+                val path = args.need("path")
+                val root = java.io.File("/storage/emulated/0").canonicalFile
+                val file = java.io.File(path).canonicalFile
+                require(file.toPath().startsWith(root.toPath()) && file != root) { "path must be inside /storage/emulated/0" }
+                require(file.isFile && file.canRead()) { "phone file is not readable" }
+                val parent = args.str("parent_id")
+                if (!gate.confirm(RiskCategory.SEND, "Upload phone file ${file.name} (${file.length()} bytes) to Google Drive${parent?.let { " folder $it" }.orEmpty()}")) return cancelled()
+                val uploaded = api.uploadPhoneFile(file, parent)
+                ok("Uploaded ${uploaded.name} to Google Drive [${uploaded.id}]")
             }
             else -> fail("unknown tool $name")
         }
@@ -138,6 +166,8 @@ class GoogleTools(private val api: GoogleApi) {
     }
 
     private fun ok(output: String) = ToolResult(output, null, null, null)
+
+    private fun cancelled() = ToolResult("CANCELLED by user", null, null, null)
 
     private fun fail(reason: String) = ToolResult("ERROR: $reason", null, null, null)
 

@@ -18,7 +18,7 @@ object GoogleOAuth {
     val SCOPES = listOf(
         "https://www.googleapis.com/auth/gmail.readonly",
         "https://www.googleapis.com/auth/gmail.compose",
-        "https://www.googleapis.com/auth/drive.readonly",
+        "https://www.googleapis.com/auth/drive",
     )
 
     /** Shown on the connectors screen next to the client ID field. */

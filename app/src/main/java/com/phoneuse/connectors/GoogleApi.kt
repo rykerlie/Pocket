@@ -31,6 +31,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.Headers.Companion.toHeaders
 import java.io.IOException
 import java.util.Base64
 
@@ -100,6 +102,49 @@ class GoogleApi(
             val f = el as? JsonObject ?: return@mapNotNull null
             DriveFile(f.str("id") ?: return@mapNotNull null, f.str("name").orEmpty(), f.str("mimeType").orEmpty(), f.str("modifiedTime"), f.str("webViewLink"))
         }
+    }
+
+    suspend fun createDriveFolder(name: String, parentId: String? = null): DriveFile {
+        require(name.isNotBlank()) { "folder name is required" }
+        val body = buildJsonObject {
+            put("name", name)
+            put("mimeType", "application/vnd.google-apps.folder")
+            if (!parentId.isNullOrBlank()) putJsonArray("parents") { add(JsonPrimitive(seg(parentId))) }
+        }
+        val result = sendJson(drive("files").addQueryParameter("fields", "id,name,mimeType,modifiedTime,webViewLink").build(), body)
+        return DriveFile(result.str("id") ?: throw GoogleApiException("Google did not return a folder id"), result.str("name").orEmpty(), result.str("mimeType").orEmpty(), result.str("modifiedTime"), result.str("webViewLink"))
+    }
+
+    suspend fun moveDriveFile(id: String, parentId: String): DriveFile {
+        val fileId = seg(id)
+        val old = getJson(drive("files/$fileId").addQueryParameter("fields", "id,name,mimeType,parents").build())
+        val parents = (old["parents"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+        val url = drive("files/$fileId")
+            .addQueryParameter("addParents", seg(parentId))
+            .addQueryParameter("removeParents", parents.joinToString(","))
+            .addQueryParameter("fields", "id,name,mimeType,modifiedTime,webViewLink")
+            .build()
+        val result = execute(Request.Builder().url(url).patch("{}".toRequestBody(JSON_TYPE)))
+        return parse(result).let { DriveFile(it.str("id") ?: fileId, it.str("name").orEmpty(), it.str("mimeType").orEmpty(), it.str("modifiedTime"), it.str("webViewLink")) }
+    }
+
+    /** Uploads one regular phone-storage file; callers must constrain and confirm the source path. */
+    suspend fun uploadPhoneFile(file: java.io.File, parentId: String? = null): DriveFile {
+        require(file.isFile && file.canRead()) { "phone file is not readable" }
+        val metadata = buildJsonObject {
+            put("name", file.name)
+            if (!parentId.isNullOrBlank()) putJsonArray("parents") { add(JsonPrimitive(seg(parentId))) }
+        }.toString().toRequestBody(JSON_TYPE)
+        val body = okhttp3.MultipartBody.Builder().setType("multipart/related".toMediaType())
+            .addPart("Content-Type: application/json; charset=UTF-8".toHeaders(), metadata)
+            .addPart("Content-Type: application/octet-stream".toHeaders(), file.asRequestBody())
+            .build()
+        val url = "https://www.googleapis.com/upload/drive/v3/files".toHttpUrl().newBuilder()
+            .addQueryParameter("uploadType", "multipart")
+            .addQueryParameter("fields", "id,name,mimeType,modifiedTime,webViewLink")
+            .build()
+        val result = parse(execute(Request.Builder().url(url).post(body)))
+        return DriveFile(result.str("id") ?: throw GoogleApiException("Google did not return an upload id"), result.str("name").orEmpty(), result.str("mimeType").orEmpty(), result.str("modifiedTime"), result.str("webViewLink"))
     }
 
     /** The file's text: Google Docs/Sheets/Slides exported, text files downloaded; null for other types. */
