@@ -117,7 +117,9 @@ class PhoneUseAccessibilityService : AccessibilityService() {
         val messageEvent = type == AccessibilityEvent.TYPE_ANNOUNCEMENT ||
             ((type == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
                 type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) && isToastWindow)
-        if (messageEvent && e.packageName?.toString() != packageName) {
+        if (!com.phoneuse.app.AccessibilityTestMode.current.skipTransientMessageCapture &&
+            messageEvent && e.packageName?.toString() != packageName
+        ) {
             e.text.forEach { transientUiMessages.add(e.packageName?.toString(), it, SystemClock.uptimeMillis()) }
             e.contentDescription?.let { transientUiMessages.add(e.packageName?.toString(), it, SystemClock.uptimeMillis()) }
         }

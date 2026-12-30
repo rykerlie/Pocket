@@ -2,6 +2,7 @@ package com.phoneuse
 
 import android.app.Application
 import com.phoneuse.app.AppGraph
+import com.phoneuse.app.AccessibilityTestMode
 import com.phoneuse.i18n.Lang
 import org.osmdroid.config.Configuration
 import java.io.File
@@ -16,6 +17,7 @@ class PhoneUseApp : Application() {
             osmdroidBasePath = File(cacheDir, "osmdroid")
             osmdroidTileCache = File(cacheDir, "osmdroid/tiles")
         }
+        AccessibilityTestMode.initialize(this)
         AppGraph.init(this)
         com.phoneuse.understand.UnderstandScheduler.ensureSweep(this)
     }

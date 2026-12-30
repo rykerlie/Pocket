@@ -456,6 +456,8 @@ class AgentRunner(
 
         suspend fun attemptShizukuRecovery(): String = if (!recoveryEnabled) {
             "Recovery is not armed in OpenPhoneUse settings."
+        } else if (AccessibilityTestMode.current.skipShizukuRecoveryCall) {
+            "TEST-SKIPPED: Shizuku recovery call omitted; normal reconnect wait retained."
         } else {
             runCatching {
                 ShizukuAccessibilityRecovery.recoverOnce(
@@ -480,7 +482,7 @@ class AgentRunner(
             if (!engaged) {
                 if (developerDiagnostics) {
                     val snapshot = AccessibilityFaultSnapshot.capture(context, recoveryEnabled)
-                    val postWaitEvidence = if (recoveryEnabled && ShizukuAccessibilityRecovery.hasPermission()) {
+                    val postWaitEvidence = if (recoveryEnabled && !AccessibilityTestMode.current.skipShizukuRecoveryCall && ShizukuAccessibilityRecovery.hasPermission()) {
                         runCatching { ShizukuAccessibilityRecovery.captureFailureEvidence(context, ComponentName(context, PhoneUseAccessibilityService::class.java)) }
                             .getOrElse { "ERROR: ${it.javaClass.simpleName}:${it.message.orEmpty().take(120)}" }
                     } else "not-captured"
@@ -520,7 +522,7 @@ class AgentRunner(
                 }
                 if (developerDiagnostics) {
                     val snapshot = AccessibilityFaultSnapshot.capture(context, recoveryEnabled)
-                    val postWaitEvidence = if (recoveryEnabled && ShizukuAccessibilityRecovery.hasPermission()) {
+                    val postWaitEvidence = if (recoveryEnabled && !AccessibilityTestMode.current.skipShizukuRecoveryCall && ShizukuAccessibilityRecovery.hasPermission()) {
                         runCatching { ShizukuAccessibilityRecovery.captureFailureEvidence(context, ComponentName(context, PhoneUseAccessibilityService::class.java)) }
                             .getOrElse { "ERROR: ${it.javaClass.simpleName}:${it.message.orEmpty().take(120)}" }
                     } else "not-captured"

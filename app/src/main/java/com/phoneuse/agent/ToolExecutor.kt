@@ -21,6 +21,7 @@ import com.phoneuse.screen.UiElement
 import com.phoneuse.screen.UiElementSource
 import com.phoneuse.service.PhoneUseAccessibilityService
 import com.phoneuse.app.AccessibilityFaultSnapshot
+import com.phoneuse.app.AccessibilityTestMode
 import com.phoneuse.shizuku.ShizukuAccessibilityRecovery
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -360,7 +361,9 @@ class ToolExecutor(
     private suspend fun recoverAfterUnavailable(original: ServiceUnavailableException): ToolResult {
         val connected = PhoneUseAccessibilityService.connected
         val context = appContext
-        val recoveryDetail = if (shizukuRecoveryEnabled && context != null) {
+        val recoveryDetail = if (shizukuRecoveryEnabled && AccessibilityTestMode.current.skipShizukuRecoveryCall) {
+            "TEST-SKIPPED: Shizuku recovery call omitted; normal reconnect wait retained."
+        } else if (shizukuRecoveryEnabled && context != null) {
             val component = android.content.ComponentName(context, PhoneUseAccessibilityService::class.java)
             runCatching {
                 ShizukuAccessibilityRecovery.recoverOnce(context, component)
@@ -387,7 +390,7 @@ class ToolExecutor(
                 recoveredScreen,
             )
         }
-        val postWaitEvidence = if (shizukuRecoveryEnabled && context != null && ShizukuAccessibilityRecovery.hasPermission()) {
+        val postWaitEvidence = if (shizukuRecoveryEnabled && !AccessibilityTestMode.current.skipShizukuRecoveryCall && context != null && ShizukuAccessibilityRecovery.hasPermission()) {
             runCatching {
                 ShizukuAccessibilityRecovery.captureFailureEvidence(
                     context,

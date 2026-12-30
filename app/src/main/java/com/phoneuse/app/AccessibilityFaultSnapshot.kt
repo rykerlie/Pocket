@@ -27,7 +27,8 @@ internal object AccessibilityFaultSnapshot {
         val recoveryStatus = if (recoveryConfigured) "one-shot-only" else "not-armed"
         val device = "${Build.MANUFACTURER}/${Build.DEVICE} android=${Build.VERSION.RELEASE} sdk=${Build.VERSION.SDK_INT}"
         val appVersion = "${com.phoneuse.BuildConfig.VERSION_NAME}(${com.phoneuse.BuildConfig.VERSION_CODE})"
-        return "appVersion=$appVersion · device=$device · secureEnabledService=$enabled · globalAccessibility=$globalEnabled · " +
+        val testOptions = AccessibilityTestMode.current
+        return "appVersion=$appVersion · testOptions={$testOptions} · device=$device · secureEnabledService=$enabled · globalAccessibility=$globalEnabled · " +
             "localInstance=${service != null} · localConnection=${PhoneUseAccessibilityService.connected.value} · " +
             "liveProbe=$liveProbe · lifecycle=${PhoneUseAccessibilityService.lifecycleTrace()} · " +
             "shizukuRunning=$shizukuRunning · shizukuPermission=$shizukuPermission · " +

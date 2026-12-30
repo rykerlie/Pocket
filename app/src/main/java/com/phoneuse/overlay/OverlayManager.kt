@@ -170,6 +170,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
                 onStop = { onStop() },
                 onToggleSeeThrough = { toggleSeeThrough() },
                 onCollapse = { setPanelCollapsed(true) },
+                panelControlsEnabled = !com.phoneuse.app.AccessibilityTestMode.current.legacyPanelBehavior,
                 onSubmit = { card ->
                     shown && !closing && card == state.value.card && draft.submit { text ->
                         submitDockText(card, text, onCardResult, onSteer)
@@ -190,20 +191,22 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         dockFitInsets = dp.fitInsetsTypes
 
         // Keep a small, translucent restore target above the touch blocker while the panel is collapsed.
-        val bubble = composeView { RestoreBubble { setPanelCollapsed(false) } }
-        val bubbleParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.END or Gravity.BOTTOM
-            title = "PhoneUse restore bubble"
+        if (!com.phoneuse.app.AccessibilityTestMode.current.omitRestoreBubble) {
+            val bubble = composeView { RestoreBubble { setPanelCollapsed(false) } }
+            val bubbleParams = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                gravity = Gravity.END or Gravity.BOTTOM
+                title = "PhoneUse restore bubble"
+            }
+            wm.addView(bubble, bubbleParams)
+            restoreBubble = bubble
+            restoreBubbleParams = bubbleParams
         }
-        wm.addView(bubble, bubbleParams)
-        restoreBubble = bubble
-        restoreBubbleParams = bubbleParams
         dockView.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
             if (r - l != oldR - oldL || b - t != oldB - oldT) positionHandoff()
         }
@@ -290,10 +293,12 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     }
 
     fun toggleSeeThrough() {
+        if (com.phoneuse.app.AccessibilityTestMode.current.legacyPanelBehavior) return
         state.update { it.copy(seeThrough = !it.seeThrough) }
     }
 
     private fun setPanelCollapsed(collapsed: Boolean) = onMain {
+        if (com.phoneuse.app.AccessibilityTestMode.current.legacyPanelBehavior) return@onMain
         if (!shown || panelCollapsed == collapsed) return@onMain
         panelCollapsed = collapsed
         applyState()

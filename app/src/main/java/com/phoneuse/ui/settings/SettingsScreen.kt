@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.sp
 import com.phoneuse.BuildConfig
 import com.phoneuse.agent.AnswerLength
 import com.phoneuse.agent.Personalization
+import com.phoneuse.app.AccessibilityTestMode
 import com.phoneuse.app.AuthMode
 import com.phoneuse.app.ReasoningEffort
 import com.phoneuse.app.ModelProviders
@@ -194,6 +195,7 @@ fun SettingsScreen(
     var permissionsOpen by rememberSaveable { mutableStateOf(false) }
     var licensesOpen by rememberSaveable { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
+    var accessibilityTestOptions by remember { mutableStateOf(AccessibilityTestMode.read(context)) }
     // A shorter retention that would delete conversations at once: (days, how many) until confirmed.
     var shorten by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val modelAuto by settings.modelAuto.collectAsState(true)
@@ -321,6 +323,30 @@ fun SettingsScreen(
                     memory.personalization.about.trim().ifEmpty { tr("Job, where you live, interests", "직업, 사는 곳, 관심사") },
                     onClick = { aboutDialog = true },
                 )
+            }
+
+            if (developerDiagnostics) {
+                Section("Accessibility regression tests")
+                Group {
+                    Text(
+                        "Enable one test switch at a time, then start the same screen-control task. These switches do not turn Accessibility off or intentionally stop the AI task.",
+                        color = c.textSub,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    )
+                    SwitchRow("Omit restore-bubble overlay", "A/B test the extra TYPE_ACCESSIBILITY_OVERLAY window", accessibilityTestOptions.omitRestoreBubble) { enabled ->
+                        accessibilityTestOptions = accessibilityTestOptions.copy(omitRestoreBubble = enabled).also { AccessibilityTestMode.update(context, it) }
+                    }
+                    SwitchRow("Use legacy panel behavior", "Disable collapse and see-through behavior during the test", accessibilityTestOptions.legacyPanelBehavior) { enabled ->
+                        accessibilityTestOptions = accessibilityTestOptions.copy(legacyPanelBehavior = enabled).also { AccessibilityTestMode.update(context, it) }
+                    }
+                    SwitchRow("Skip Shizuku recovery call", "Keep the reconnect wait; omit only the Shizuku shell action", accessibilityTestOptions.skipShizukuRecoveryCall) { enabled ->
+                        accessibilityTestOptions = accessibilityTestOptions.copy(skipShizukuRecoveryCall = enabled).also { AccessibilityTestMode.update(context, it) }
+                    }
+                    SwitchRow("Skip transient-event capture", "Do not read Toast or announcement text in Accessibility callbacks", accessibilityTestOptions.skipTransientMessageCapture) { enabled ->
+                        accessibilityTestOptions = accessibilityTestOptions.copy(skipTransientMessageCapture = enabled).also { AccessibilityTestMode.update(context, it) }
+                    }
+                }
             }
 
             Section(tr("Memory and history", "기억과 기록"))

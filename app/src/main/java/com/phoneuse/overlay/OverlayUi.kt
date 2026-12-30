@@ -172,6 +172,7 @@ fun DockContent(
     onStop: () -> Unit,
     onToggleSeeThrough: () -> Unit,
     onCollapse: () -> Unit,
+    panelControlsEnabled: Boolean = true,
     onSubmit: (DockCard?) -> Boolean,
     onCardResult: (id: Long, result: String) -> Unit,
     onInputFocus: (Boolean) -> Unit,
@@ -188,6 +189,7 @@ fun DockContent(
             onDone = { onCardResult(card.id, OverlayUserGate.HAND_OFF_DONE) },
             onStop = onStop,
             onCollapse = onCollapse,
+            panelControlsEnabled = panelControlsEnabled,
         )
         return
     }
@@ -273,7 +275,7 @@ fun DockContent(
                 )
             }
             if (card == null) {
-                StatusHeader(state.phase, state.seeThrough, onToggleSeeThrough, onCollapse, onStop)
+                StatusHeader(state.phase, state.seeThrough, onToggleSeeThrough, onCollapse, onStop, panelControlsEnabled)
                 LiveUpdateBox(state.liveText, state.liveTruncated)
                 RunTraceBox(state.traceLines)
                 LogLines(state)
@@ -321,7 +323,7 @@ fun RestoreBubble(onRestore: () -> Unit) {
 }
 
 @Composable
-private fun StatusHeader(phase: AgentPhase, seeThrough: Boolean, onToggleSeeThrough: () -> Unit, onCollapse: () -> Unit, onStop: () -> Unit) {
+private fun StatusHeader(phase: AgentPhase, seeThrough: Boolean, onToggleSeeThrough: () -> Unit, onCollapse: () -> Unit, onStop: () -> Unit, panelControlsEnabled: Boolean) {
     val c = pu
     val live = phase == AgentPhase.THINKING || phase == AgentPhase.ACTING
     Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -339,7 +341,7 @@ private fun StatusHeader(phase: AgentPhase, seeThrough: Boolean, onToggleSeeThro
             fontWeight = FontWeight.Medium,
             color = c.text,
         )
-        Text(
+        if (panelControlsEnabled) Text(
             if (seeThrough) "◑" else "◐",
             Modifier
                 .padding(horizontal = 8.dp, vertical = 6.dp)
@@ -347,7 +349,7 @@ private fun StatusHeader(phase: AgentPhase, seeThrough: Boolean, onToggleSeeThro
             fontSize = 19.sp,
             color = c.textSub,
         )
-        Text(
+        if (panelControlsEnabled) Text(
             "⌄",
             Modifier
                 .padding(horizontal = 6.dp, vertical = 6.dp)

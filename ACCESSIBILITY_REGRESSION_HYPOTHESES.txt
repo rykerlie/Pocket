@@ -1,0 +1,91 @@
+Accessibility service regression investigation — hypotheses and test order
+==========================================================================
+
+Scope and comparison baseline
+-----------------------------
+- Baseline used for this first pass: original upstream OpenPhoneUse v0.0.10, commit 550d6d8015b2e3c15abe2e6e6a951a8c21c7057d (pre-Skydive). This is a source comparison; confirm the user's exact installed upstream version if it was different.
+- Current code compared: Pocket branch v0.0.55 (versionCode 55).
+- User reports that the original upstream app completed the same kind of task on the same phone, while Pocket repeatedly loses Accessibility and retries work.
+- Do not treat a correlation as a root cause. Do not stop/cancel the task, disable recovery, change Accessibility settings, or change multiple variables as an experiment. Tests below keep task behavior intact and change one item at a time.
+
+Evidence from the Pocket v0.0.55 diagnostic attachment
+------------------------------------------------------
+- Device reported: Xiaomi/viva, Android 13 (SDK 33).
+- Repeated lifecycle cycles are recorded as unbind → destroy → connected while the Accessibility service remains listed and global Accessibility remains enabled.
+- Shizuku's one-shot decision says service-already-listed and explicitly skips any settings write and forced rebind.
+- The independent framework check reports UNHEALTHY; the app-provider probe reports UNKNOWN / exit 2. This is consistent with the service being unbound at probe time, but does not identify what initiated the unbind.
+- Repeated screen-tool responses say the interrupted action was not replayed; subsequent AI calls try the same task action again and the screen is reported unchanged. The job fails to complete. Preserve the task and its progress while testing the service issue.
+
+What already matches the original v0.0.10 source
+-------------------------------------------------
+1. Accessibility service declaration in the manifest: same PhoneUseAccessibilityService component, BIND_ACCESSIBILITY_SERVICE permission, accessibility-service action, and exported=false setting.
+2. Accessibility XML: exact match for event types, feedback, flags, gesture/window/screenshot capabilities, and notification timeout.
+3. Service lifecycle implementation: the functional onServiceConnected / onUnbind / onDestroy path is the same in the two sources. Pocket adds bounded lifecycle recording, a live-health probe, and transient-message capture. No clear lifecycle regression is identified in these matching parts.
+4. compileSdk, targetSdk, and minSdk match the v0.0.10 build values (37 / 36 / 30).
+5. PhoneUseApp.kt is unchanged versus v0.0.10.
+
+Hypotheses to test, in priority order
+------------------------------------
+H1 — Extra restore-bubble Accessibility window (strongest concrete UI difference; unproven)
+- Difference: Pocket adds a fourth TYPE_ACCESSIBILITY_OVERLAY window, RestoreBubble, during each overlay takeover. The window is created even when visually hidden. Original v0.0.10 uses the blocker, border, and dock without this extra restore window.
+- Why test: It is a direct, per-takeover change to the overlay window set on this Xiaomi device. It is easy to isolate. There is no evidence yet that Android/Xiaomi unbinds services because of it.
+- Safe single-variable test: a temporary test build omits only the restore-bubble window and the associated collapse/restore control. Keep the blocker, border, dock, Shizuku policy, task runner, and prompt unchanged. Do not collapse the panel during this test. Run the same task for the same duration with Developer diagnostics enabled.
+- Interpretation: a repeatable disappearance of unbind cycles implicates the additional window; a similar cycle rate weakens H1. A single short run is not conclusive because disconnects may be intermittent.
+- Do not remove the blocker, border, or dock in this test; that changes the control contract and adds risk.
+
+H2 — Pocket's expanded overlay state/WindowManager update behavior
+- Difference: Pocket adds collapsed-panel state, see-through behavior, restore-bubble touchability, and updates these window flags/alphas during state changes. The preexisting blocker/border/dock remain.
+- Why test: A flag or update sequence could interact with a Xiaomi framework bug, particularly if collapse, see-through, voice-sheet, or handoff state changes immediately precede an unbind. No such correlation is present in the current trace.
+- Test only after H1: keep the bubble code but run with the panel never collapsed, no see-through toggle, and no voice/handoff. Then, if that is stable, separately exercise one state transition. Log timestamps for the state change and lifecycle callbacks.
+- Interpretation: only a reproducible transition-linked cycle supports this hypothesis. Do not remove multiple overlay behaviors at once.
+
+H3 — Shizuku one-shot recovery path is causing or amplifying the lifecycle cycle (weakened, not fully ruled out)
+- Difference: Pocket adds Shizuku user-service calls after an app-side live connection check fails; original v0.0.10 has no Shizuku recovery path.
+- Evidence against the simple force-rebind theory: on v0.0.55, the recorded action is SKIPPED because the service is already listed; it explicitly says no settings write or forced rebind. Framework state is already UNHEALTHY. Thus the logged Shizuku branch did not toggle Accessibility in those episodes.
+- Remaining concern: each call still launches a Shizuku user service and performs shell/provider/framework probes. Logs do not prove whether this activity has any indirect Xiaomi-specific effect.
+- Safe test: do not ask the user to turn recovery off; that path currently has a shorter failure grace and can end the run. Instead add a test-only policy that retains the existing active-task behavior and diagnostics but skips only the Shizuku call, then compare with the same task and duration. Do not ship this as the fix absent an A/B result.
+- Interpretation: if the same unbind cadence continues with the shell call omitted, Shizuku is unlikely to initiate the unbind. If it stops, repeat the test before attributing cause.
+
+H4 — Automatic reconnect / overlay replacement changes task behavior, but probably does not originate framework unbind
+- Difference: original v0.0.10 cancels the run when its connected StateFlow becomes false. Pocket attempts one-shot recovery, waits for reconnection, releases the old overlay, and engages a replacement overlay.
+- Why test: This can explain why Pocket resumes, repeats an unfinished action, or gives the impression that the model restarted. It does not by itself explain why Android first unbinds the service.
+- Test: compare task/tool traces around each disconnect and verify model history/checkpoint handling. Keep the run active; do not use upstream's cancellation behavior as a proposed fix.
+- Interpretation: repeated same-action tool calls after a fresh screen indicate inadequate task progress/checkpoint continuity; they are a separate defect from the service unbind.
+
+H5 — New transient Accessibility-event handling
+- Difference: Pocket inspects TYPE_ANNOUNCEMENT and Toast/Snackbar event text and stores bounded transient messages; upstream v0.0.10 does not. The XML event mask itself is unchanged.
+- Why test: This code runs inside onAccessibilityEvent, so it is closer to the service callback than most fork changes. It is bounded and appears lightweight, but can be isolated.
+- Test after overlay candidates: a test build bypasses only transient-message collection while preserving idleWaiter, event handling, and task flow. Compare unbind frequency and check crash/ANR logs.
+- Interpretation: only repeatable improvement implicates this callback work; otherwise restore it and continue.
+
+H6 — Other service-process / Xiaomi framework cause not represented by source differences
+- Possibilities: Xiaomi service-management policy, system Accessibility crash/ANR, package/service policy, another app or user action changing settings, or an Android framework fault. These remain hypotheses, not conclusions.
+- Evidence needed: bounded logcat around the exact unbind (AccessibilityManagerService, ActivityManager, PhoneUseAccessibilityService process, and Shizuku tags); distinguish normal unbind/rebind from process crash, ANR, package change, and setting observer events. Existing lifecycle snapshots prove callbacks but do not show the initiating caller/reason.
+- Test: if H1–H5 are negative, capture device logs immediately across a controlled reproduction. Redact screen content, URLs, and other app data before sharing. The existing filtered service-log snapshot may be too narrow; expand only to relevant system tags and a short time window.
+
+Additional observed differences (lower direct likelihood; do not change together)
+-------------------------------------------------------------------------------
+- AccessibilityDeviceController adds bounded transient UI messages to screen snapshots; dragPath is added. Neither changes service binding directly.
+- Pocket adds Shizuku providers/permissions and Termux integration components in the manifest. Their presence alone does not prove a lifecycle effect; runtime calls should be correlated with unbind timestamps before testing them.
+- The app's control/agent stack has accumulated many unrelated tool, prompt, memory, and UI changes since v0.0.10. Do not broadly revert them; first isolate service-boundary changes above.
+
+Single-APK test controls (v0.0.56)
+----------------------------------
+The Developer diagnostics settings now expose four persisted switches, all off by default. Use one at a time; each active recovery snapshot records the selected options:
+- Omit restore-bubble overlay (H1): do not add the extra TYPE_ACCESSIBILITY_OVERLAY window.
+- Use legacy panel behavior (H2): hide/disable collapse and see-through controls and ignore those state changes.
+- Skip Shizuku recovery call (H3): omit Shizuku shell recovery and its post-wait evidence call while retaining the normal reconnect wait and existing task handling. Keep the Shizuku recovery setting armed for a valid comparison.
+- Skip transient-event capture (H5): bypass only Toast/announcement text capture in the Accessibility event callback.
+
+Controlled test protocol
+------------------------
+1. Install the single v0.0.56 APK, enable Developer diagnostics, and open Settings → AI → Accessibility regression tests. All switches default off (baseline). Keep the same phone, Accessibility settings, Shizuku state, task prompt, network conditions, and test duration as much as possible.
+2. Use baseline (all switches off), then toggle only H1, then return it off and toggle only H2, H3, and H5 in turn. The controls apply to the next takeover/run or next Accessibility callback; do not change multiple switches at once.
+3. For each condition, record installed version, a fixed 5–10 minute task or until at least 3 lifecycle cycles occur, total unbind/destroy/connect cycles and timestamps, enabled/global setting state, recorded recovery action, task progress, repeated tool actions, and final task result.
+4. Restore a switch to off before testing the next one. A single cycle-free short run is not proof; repeat any apparent positive result at least once.
+5. Preserve task continuity in every test. Do not turn off Accessibility, write Android settings, or make cancellation the workaround. H3 keeps the existing reconnect wait; if service never reconnects, the app's existing timeout behavior still applies.
+6. After each test, decide whether evidence supports, weakens, or leaves the hypothesis open; retain a short result in this file before changing the next variable.
+
+Current conclusion
+------------------
+The service declaration, XML, and core lifecycle code match the original upstream v0.0.10 source. The strongest concrete untested difference at the overlay boundary is Pocket's extra hidden restore-bubble Accessibility window. Shizuku's forced rebind is not supported as the cause of the v0.0.55 logged cycles, because the recorded recovery explicitly skipped it. No root cause is confirmed yet; a one-variable A/B test followed by narrow system-log capture is the shortest evidence-driven path.
