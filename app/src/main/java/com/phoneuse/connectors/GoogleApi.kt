@@ -32,7 +32,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.RequestBody.Companion.asRequestBody
-import okhttp3.Headers.Companion.toHeaders
+import okhttp3.Headers
 import java.io.IOException
 import java.util.Base64
 
@@ -136,8 +136,8 @@ class GoogleApi(
             if (!parentId.isNullOrBlank()) putJsonArray("parents") { add(JsonPrimitive(seg(parentId))) }
         }.toString().toRequestBody(JSON_TYPE)
         val body = okhttp3.MultipartBody.Builder().setType("multipart/related".toMediaType())
-            .addPart("Content-Type: application/json; charset=UTF-8".toHeaders(), metadata)
-            .addPart("Content-Type: application/octet-stream".toHeaders(), file.asRequestBody())
+            .addPart(Headers.headersOf("Content-Type", "application/json; charset=UTF-8"), metadata)
+            .addPart(Headers.headersOf("Content-Type", "application/octet-stream"), file.asRequestBody())
             .build()
         val url = "https://www.googleapis.com/upload/drive/v3/files".toHttpUrl().newBuilder()
             .addQueryParameter("uploadType", "multipart")
