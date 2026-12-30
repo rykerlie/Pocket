@@ -264,9 +264,20 @@ class AgentRunner(
         // A card left from a previous process can no longer be answered.
         guarded("needs-ok cleanup") { Notifier.cancelNeedsOk(context) }
         scope.launch { announceCards() }
-        // The screen stays on from a run's first use of the device (engage) to the run's end; chat-only runs
-        // never hold it.
-        scope.launch { running.collect { if (!it) awake.release() } }
+        // Keep reasserting the display lock through long model waits. Some OEM power managers can let the
+        // screen time out during a still-running takeover even though the original lock was acquired.
+        scope.launch {
+            running.collectLatest { active ->
+                if (!active) {
+                    awake.release()
+                } else {
+                    while (true) {
+                        awake.ensureHeld()
+                        delay(SCREEN_AWAKE_REFRESH_MS)
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -1194,6 +1205,7 @@ class AgentRunner(
         const val TAG = "PhoneUse"
         const val ACCESSIBILITY_RECOVERY_WAIT_MS = 25_000L
         const val ACCESSIBILITY_RECONNECT_GRACE_MS = 1_500L
+        const val SCREEN_AWAKE_REFRESH_MS = 15_000L
         const val PROGRESS_FIRST_MS = 2_500L
         const val PROGRESS_EVERY_MS = 1_000L
         const val RESULT_LINGER_MS = 2000L

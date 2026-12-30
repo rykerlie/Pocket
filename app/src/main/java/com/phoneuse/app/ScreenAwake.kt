@@ -2,16 +2,13 @@ package com.phoneuse.app
 
 import android.content.Context
 import android.os.PowerManager
+import android.util.Log
 
-/**
- * Keeps the screen on while a run operates the device: with a short screen timeout the screen would otherwise turn
- * off while the model thinks, and a dark screen reads empty and takes no taps. (The overlay cannot do it itself: an
- * accessibility overlay with FLAG_KEEP_SCREEN_ON fails with BadTokenException.) Held from the run's first device
- * use, never for a chat-only run; released when the run ends. The lock lapses on its own after [LIMIT_MS] should a
- * run never end.
- */
+/** Keeps the interactive display awake while a screen-control run is active. */
 class ScreenAwake(context: Context) {
     private val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+    @Volatile private var wakeUpOnReacquire = true
+    @Volatile private var armed = false
 
     @Suppress("DEPRECATION")
     private val waking by lazy {
@@ -21,23 +18,45 @@ class ScreenAwake(context: Context) {
         ).apply { setReferenceCounted(false) }
     }
 
-    /** For runs nobody started just now (routines): keeps a lit screen on, never turns a dark one on. */
+    /** For routines: keeps a lit display on, but never wakes a dark one. */
     @Suppress("DEPRECATION")
     private val keeping by lazy {
         power.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "OpenPhoneUse:routine").apply { setReferenceCounted(false) }
     }
 
-    /** Holds the screen on; [wakeUp] also turns it on when it is off. */
+    /** Acquire when screen control begins. */
     fun hold(wakeUp: Boolean) {
-        runCatching { (if (wakeUp) waking else keeping).acquire(LIMIT_MS) }
+        wakeUpOnReacquire = wakeUp
+        armed = true
+        ensureHeld()
+    }
+
+    /** Reassert the screen-on lock while a long run is active, including after OEM/system release or expiry. */
+    fun ensureHeld() {
+        if (!armed) return
+        val lock = if (wakeUpOnReacquire) waking else keeping
+        val interactive = runCatching { power.isInteractive }.getOrDefault(true)
+        val held = runCatching { lock.isHeld }.getOrDefault(false)
+        // Some vendor power managers can leave the lock reported as held after the display has gone dark.
+        // Re-acquire the wake-up lock in that state so an untouched screen does not strand screen control.
+        val reacquire = !held || (wakeUpOnReacquire && !interactive)
+        if (!reacquire) return
+        runCatching {
+            if (held) lock.release()
+            lock.acquire(LIMIT_MS)
+            Log.i(TAG, "screen-awake lock acquired · wakeUp=$wakeUpOnReacquire · interactive=${power.isInteractive} · held=${lock.isHeld}")
+        }.onFailure { Log.w(TAG, "screen-awake lock acquisition failed · wakeUp=$wakeUpOnReacquire", it) }
     }
 
     fun release() {
+        armed = false
         runCatching { if (waking.isHeld) waking.release() }
         runCatching { if (keeping.isHeld) keeping.release() }
+        Log.i(TAG, "screen-awake locks released")
     }
 
     private companion object {
+        const val TAG = "PhoneUseScreenAwake"
         const val LIMIT_MS = 2 * 60 * 60 * 1000L
     }
 }

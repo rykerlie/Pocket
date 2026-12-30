@@ -60,6 +60,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -99,15 +100,16 @@ import com.phoneuse.ui.theme.SendCircle
 import com.phoneuse.ui.theme.pu
 import kotlinx.coroutines.delay
 
-/** The agent-activity blue stays the same in light and dark (OverlayRunning board). */
-private val GlowEdge = Color(0xFFE4572E)
-private val GlowSoft = Color(0xFFF08A66)
-private val Halo = Color(0xFFE4572E)
+/** Screen-control border, copied from current upstream OpenPhoneUse. */
+private val GlowColors = listOf(
+    Color(0xFF3D5CFF), Color(0xFF6FB4FF), Color(0xFFFFB38A), Color(0xFF8B6BFF), Color(0xFF3D5CFF),
+)
+private val GlowSoft = Color(0xFF5B78FF)
 
 private const val GLOW_STEPS = 24
-private const val CORNER_DP = 36f
-private const val EDGE_DP = 3f
-private const val GLOW_DP = 26f
+private const val CORNER_DP = 40f
+private const val EDGE_DP = 4f
+private const val GLOW_DP = 34f
 
 @Composable
 fun BorderGlow(phase: AgentPhase) {
@@ -115,7 +117,7 @@ fun BorderGlow(phase: AgentPhase) {
     // The animation exists only while THINKING; its value is read in the graphics layer (no recomposition).
     val animated: State<Float>? = if (pulsing) {
         rememberInfiniteTransition(label = "border").animateFloat(
-            initialValue = 0.5f,
+            initialValue = 0.55f,
             targetValue = 1.0f,
             animationSpec = infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Reverse),
             label = "borderAlpha",
@@ -126,7 +128,7 @@ fun BorderGlow(phase: AgentPhase) {
     Box(
         Modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = animated?.value ?: 0.75f }
+            .graphicsLayer { alpha = animated?.value ?: 0.85f }
             .drawBehind { drawInnerGlow() },
     )
 }
@@ -141,7 +143,7 @@ private fun DrawScope.drawInnerGlow() {
         val inset = edge + i * stepPx + stepPx / 2
         val falloff = 1f - i / GLOW_STEPS.toFloat()
         drawRoundRect(
-            color = GlowSoft.copy(alpha = 0.32f * falloff * falloff),
+            color = GlowSoft.copy(alpha = 0.34f * falloff * falloff),
             topLeft = Offset(inset, inset),
             size = Size(size.width - 2 * inset, size.height - 2 * inset),
             cornerRadius = CornerRadius((corner - inset).coerceAtLeast(0f)),
@@ -149,7 +151,7 @@ private fun DrawScope.drawInnerGlow() {
         )
     }
     drawRoundRect(
-        color = GlowEdge,
+        brush = Brush.linearGradient(GlowColors, Offset.Zero, Offset(size.width, size.height)),
         topLeft = Offset(edge / 2, edge / 2),
         size = Size(size.width - edge, size.height - edge),
         cornerRadius = CornerRadius(corner),
@@ -384,7 +386,7 @@ private fun StatusDot(live: Boolean) {
         0.16f
     }
     Box(Modifier.size(19.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(19.dp).clip(CircleShape).background(Halo.copy(alpha = halo)))
+        Box(Modifier.size(19.dp).clip(CircleShape).background(GlowSoft.copy(alpha = halo)))
         Box(Modifier.size(9.dp).clip(CircleShape).background(pu.text))
     }
 }
