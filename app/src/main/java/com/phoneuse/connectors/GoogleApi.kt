@@ -98,10 +98,39 @@ class GoogleApi(
             .addQueryParameter("pageSize", max.toString())
             .addQueryParameter("fields", "files(id,name,mimeType,modifiedTime,webViewLink)")
             .build()
-        return (getJson(url)["files"] as? JsonArray).orEmpty().mapNotNull { el ->
-            val f = el as? JsonObject ?: return@mapNotNull null
-            DriveFile(f.str("id") ?: return@mapNotNull null, f.str("name").orEmpty(), f.str("mimeType").orEmpty(), f.str("modifiedTime"), f.str("webViewLink"))
+        return parseDriveFiles(getJson(url))
+    }
+
+    suspend fun listDrive(folderId: String? = null, max: Int = 100, includeTrash: Boolean = false): List<DriveFile> {
+        val query = when {
+            includeTrash -> "trashed = true"
+            folderId.isNullOrBlank() -> "'root' in parents and trashed = false"
+            else -> "'${seg(folderId)}' in parents and trashed = false"
         }
+        val url = drive("files").addQueryParameter("q", query).addQueryParameter("pageSize", max.coerceIn(1, 1000).toString())
+            .addQueryParameter("orderBy", "folder,name").addQueryParameter("fields", "files(id,name,mimeType,modifiedTime,webViewLink)").build()
+        return parseDriveFiles(getJson(url))
+    }
+
+    suspend fun renameDriveFile(id: String, name: String): DriveFile {
+        require(name.isNotBlank()) { "new name is required" }
+        val url = drive("files/${seg(id)}").addQueryParameter("fields", "id,name,mimeType,modifiedTime,webViewLink").build()
+        val result = parse(execute(Request.Builder().url(url).patch(buildJsonObject { put("name", name) }.toString().toRequestBody(JSON_TYPE))))
+        return result.asDriveFile()
+    }
+
+    suspend fun copyDriveFile(id: String, name: String? = null, parentId: String? = null): DriveFile {
+        val url = drive("files/${seg(id)}/copy").addQueryParameter("fields", "id,name,mimeType,modifiedTime,webViewLink").build()
+        val body = buildJsonObject {
+            if (!name.isNullOrBlank()) put("name", name)
+            if (!parentId.isNullOrBlank()) putJsonArray("parents") { add(JsonPrimitive(seg(parentId))) }
+        }
+        return parse(execute(Request.Builder().url(url).post(body.toString().toRequestBody(JSON_TYPE)))).asDriveFile()
+    }
+
+    suspend fun setDriveTrashed(id: String, trashed: Boolean): DriveFile {
+        val url = drive("files/${seg(id)}").addQueryParameter("fields", "id,name,mimeType,modifiedTime,webViewLink").build()
+        return parse(execute(Request.Builder().url(url).patch(buildJsonObject { put("trashed", trashed) }.toString().toRequestBody(JSON_TYPE)))).asDriveFile()
     }
 
     suspend fun createDriveFolder(name: String, parentId: String? = null): DriveFile {
@@ -148,6 +177,46 @@ class GoogleApi(
     }
 
     /** The file's text: Google Docs/Sheets/Slides exported, text files downloaded; null for other types. */
+    /** Downloads a binary file, or exports a Google document as PDF, to the caller-selected destination. */
+    suspend fun downloadDriveFile(id: String, destination: java.io.File): String {
+        val fileId = seg(id)
+        val meta = getJson(drive("files/$fileId").addQueryParameter("fields", "id,name,mimeType").build())
+        val originalName = meta.str("name") ?: "drive-file-$fileId"
+        val mime = meta.str("mimeType").orEmpty()
+        val export = mime in EXPORTS
+        val outputName = if (export) "$originalName.pdf" else originalName
+        val url = if (export) drive("files/$fileId/export").addQueryParameter("mimeType", "application/pdf").build()
+            else drive("files/$fileId").addQueryParameter("alt", "media").build()
+        val request = Request.Builder().url(url).header("Authorization", "Bearer ${token()}").get().build()
+        try {
+            http.callCancellable(request) { response, _ ->
+                if (!response.isSuccessful) throw GoogleApiException("Google Drive download failed (HTTP ${response.code})", response.code)
+                val body = response.body ?: throw GoogleApiException("Google returned an empty download")
+                if (body.contentLength() > MAX_DOWNLOAD_BYTES) throw GoogleApiException("Drive file exceeds the 250 MB download limit")
+                destination.outputStream().buffered().use { output ->
+                    body.byteStream().use { input ->
+                        val buffer = ByteArray(64 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            total += read
+                            if (total > MAX_DOWNLOAD_BYTES) throw GoogleApiException("Drive file exceeds the 250 MB download limit")
+                            output.write(buffer, 0, read)
+                        }
+                    }
+                }
+            }
+        } catch (e: IOException) {
+            destination.delete()
+            throw GoogleApiException("Drive download failed because of a network or storage error")
+        } catch (e: Exception) {
+            destination.delete()
+            throw e
+        }
+        return outputName
+    }
+
     suspend fun readDriveText(id: String): Pair<String, String>? {
         val meta = getJson(drive("files/${seg(id)}").addQueryParameter("fields", "id,name,mimeType").build())
         val name = meta.str("name").orEmpty()
@@ -162,6 +231,13 @@ class GoogleApi(
     }
 
     private fun gmail(path: String): HttpUrl.Builder = "$gmailBase/$path".toHttpUrl().newBuilder()
+
+    private fun parseDriveFiles(obj: JsonObject): List<DriveFile> = (obj["files"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let { f -> runCatching { f.asDriveFile() }.getOrNull() } }
+
+    private fun JsonObject.asDriveFile(): DriveFile = DriveFile(
+        str("id") ?: throw GoogleApiException("Google file id missing"),
+        str("name").orEmpty(), str("mimeType").orEmpty(), str("modifiedTime"), str("webViewLink"),
+    )
 
     private fun drive(path: String): HttpUrl.Builder = "$driveBase/$path".toHttpUrl().newBuilder()
 
@@ -249,6 +325,7 @@ class GoogleApi(
         /** UTF-8 is at most 4 bytes a character (2 per UTF-16 unit for most text); a little over the char cap. */
         private const val MAX_TEXT_BYTES = MAX_TEXT_CHARS * 4L + 4
         private const val MAX_BODY_BYTES = 2L * 1024 * 1024
+        private const val MAX_DOWNLOAD_BYTES = 250L * 1024 * 1024
         private val JSON_TYPE = "application/json".toMediaType()
         private val EXPORTS = mapOf(
             "application/vnd.google-apps.document" to "text/plain",
