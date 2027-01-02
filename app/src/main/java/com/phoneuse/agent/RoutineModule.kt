@@ -69,6 +69,9 @@ internal class RoutineModule(private val access: RoutineAccess?) : ToolModule {
             is RoutineParse.Ok -> p.routine
             is RoutineParse.Error -> return fail("루틴 오류: ${p.reason}. 고쳐서 다시 부르세요.")
         }
+        if (sentence != null && parsed.trigger is Trigger.Time && asksForStorageThreshold(sentence)) {
+            return fail("PhoneUse cannot trigger a routine when free storage crosses a GB threshold yet. Do not substitute a clock time; explain that this trigger is unsupported and ask whether the user wants a scheduled check instead.")
+        }
         val permission = try {
             a.permissionFor(parsed)
         } catch (e: Exception) {
@@ -87,6 +90,10 @@ internal class RoutineModule(private val access: RoutineAccess?) : ToolModule {
             card = card,
         )
     }
+
+    private fun asksForStorageThreshold(text: String): Boolean =
+        Regex("(?is)(storage|free[ -]?space|저장[ ]?(?:공간|용량)).*(under|below|less than|drop(?:s)? below|go(?:es)? under|미만|아래|이하).*\\b\\d+(?:[.,]\\d+)?[ ]*(?:g|gb|gib|기가)").containsMatchIn(text) ||
+            Regex("(?is)(?:under|below|less than|drop(?:s)? below|go(?:es)? under|미만|아래|이하).*\\b\\d+(?:[.,]\\d+)?[ ]*(?:g|gb|gib|기가).*(storage|free[ -]?space|저장[ ]?(?:공간|용량))").containsMatchIn(text)
 
     private fun JsonObject.text(key: String): String? = when (val v = this[key]) {
         null, is JsonNull -> null
