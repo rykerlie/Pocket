@@ -285,6 +285,10 @@ fun RoutineBuilderScreen(
                     }
                     Text(tr("Only events with a location count. The calendar is re-read once a day and when events change.", "장소가 있는 일정만 봐요. 캘린더는 하루 한 번과 일정이 바뀔 때 다시 읽어요."), fontSize = 12.5.sp, color = c.textSub)
                 }
+                TriggerKind.STORAGE_BELOW -> Section {
+                    Field(d.storageBelowGb, { d = d.copy(storageBelowGb = it) }, tr("Free storage threshold in GB", "남은 저장 공간 기준 (GB)"), Modifier.fillMaxWidth())
+                    Text(tr("Checks in the background about every 15 minutes; Android may delay it. Alerts once when storage crosses below this level, then rearms after storage rises above it.", "백그라운드에서 약 15분마다 확인해요. Android가 늦출 수 있어요. 이 기준 아래로 내려갈 때 한 번 알리고, 저장 공간이 다시 늘면 재설정해요."), fontSize = 12.5.sp, color = c.textSub)
+                }
             }
 
             Cap(tr("Conditions", "조건"))

@@ -32,7 +32,8 @@ sealed interface RoutineParse {
  *                    | {"type": "place", "name", "lat", "lng", "radius_m", "on": "enter"|"exit"}
  *                    | {"type": "notification", "package"?, "keyword"?}
  *                    | {"type": "device", "kind": "charger"|"bluetooth"|"headset"|"wifi", "detail"?}
- *                    | {"type": "before_event", "minutes"},
+ *                    | {"type": "before_event", "minutes"}
+ *                    | {"type": "storage_below", "bytes"},
  *  "conditions": {"days"?, "time_from"?, "time_to"?, "only_when_unlocked"?, "cooldown_min"?},
  *  "action": {"type": "ask", "prompt", "needs_device"?, "steps"?} | {"type": "notify", "text"}
  *          | {"type": "open_app", "package", "name"?}}
@@ -48,6 +49,7 @@ object RoutineJson {
     private const val MAX_TEXT = 300
     private const val MAX_STEPS = 10
     private const val MAX_EVENT_MINUTES = 24 * 60
+    private const val MAX_STORAGE_BYTES = 1024L * 1024 * 1024 * 1024
 
     private class Bad(message: String) : Exception(message)
 
@@ -126,7 +128,12 @@ object RoutineJson {
             if (minutes !in 1..MAX_EVENT_MINUTES) throw Bad(tr("trigger.minutes must be 1–${MAX_EVENT_MINUTES} ($minutes)", "trigger.minutes는 1–${MAX_EVENT_MINUTES}이어야 해요 ($minutes)"))
             Trigger.BeforeEvent(minutes)
         }
-        else -> throw Bad(tr("Unknown trigger.type: $type (time|place|notification|device|before_event)", "알 수 없는 trigger.type: $type (time|place|notification|device|before_event)"))
+        "storage_below" -> {
+            val bytes = t.long("bytes") ?: throw Bad(tr("trigger.bytes is missing", "trigger.bytes가 없어요"))
+            if (bytes !in 1..MAX_STORAGE_BYTES) throw Bad(tr("trigger.bytes must be 1–${MAX_STORAGE_BYTES} ($bytes)", "trigger.bytes는 1–${MAX_STORAGE_BYTES}이어야 해요 ($bytes)"))
+            Trigger.StorageBelow(bytes)
+        }
+        else -> throw Bad(tr("Unknown trigger.type: $type (time|place|notification|device|before_event|storage_below)", "알 수 없는 trigger.type: $type (time|place|notification|device|before_event|storage_below)"))
     }
 
     private fun conditions(c: JsonObject): Conditions {
@@ -248,6 +255,10 @@ object RoutineJson {
             is Trigger.BeforeEvent -> {
                 put("type", "before_event")
                 put("minutes", t.minutes)
+            }
+            is Trigger.StorageBelow -> {
+                put("type", "storage_below")
+                put("bytes", t.bytes)
             }
         }
     }

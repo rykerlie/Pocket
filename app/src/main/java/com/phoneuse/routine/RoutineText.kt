@@ -52,6 +52,7 @@ object RoutineText {
             DeviceKind.WIFI_CONNECTED -> if (t.detail != null) tr("When Wi-Fi '${t.detail}' connects", "Wi-Fi '${t.detail}' 연결되면") else tr("When Wi-Fi connects", "Wi-Fi 연결되면")
         }
         is Trigger.BeforeEvent -> tr("${minutes(t.minutes)} before an event with a location", "장소 있는 일정 ${minutes(t.minutes)} 전")
+        is Trigger.StorageBelow -> tr("When free storage falls below ${"%.1f".format(t.bytes / 1_000_000_000.0)} GB", "남은 저장 공간이 ${"%.1f".format(t.bytes / 1_000_000_000.0)} GB 아래로 내려가면")
     }
 
     /** "30분", "1시간", "1시간 30분". */

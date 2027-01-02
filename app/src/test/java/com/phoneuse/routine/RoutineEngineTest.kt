@@ -150,6 +150,14 @@ class RoutineEngineTest {
     }
 
     @Test
+    fun storageThresholdOnlyMatchesItsRoutineAndBelowValue() {
+        val r = routine(Trigger.StorageBelow(5_000_000_000L), id = 9)
+        assertEquals(Decision.RUN, RoutineEngine.shouldRun(r, RoutineEvent.StorageThreshold(9, 4_900_000_000L), now, idle))
+        assertEquals(Decision.SKIP_CONDITION, RoutineEngine.shouldRun(r, RoutineEvent.StorageThreshold(9, 5_100_000_000L), now, idle))
+        assertEquals(Decision.SKIP_CONDITION, RoutineEngine.shouldRun(r, RoutineEvent.StorageThreshold(10, 4_000_000_000L), now, idle))
+    }
+
+    @Test
     fun timeAndEventMatchTheirRoutine() {
         assertEquals(Decision.SKIP_CONDITION, RoutineEngine.shouldRun(routine(), RoutineEvent.TimeDue(2), now, idle))
         val before = routine(Trigger.BeforeEvent(60), id = 5)

@@ -11,6 +11,8 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.location.LocationManager
 import android.os.Build
+import android.os.Environment
+import android.os.StatFs
 import android.util.Log
 import com.phoneuse.R
 import com.phoneuse.app.AppGraph
@@ -66,6 +68,7 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
         }
     }
 
+    private val storageThresholdState by lazy { app.getSharedPreferences("routine_storage_thresholds", Context.MODE_PRIVATE) }
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> Log.e(TAG, "routine error", e) },
     )
@@ -205,6 +208,8 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
         if (shown.isNotEmpty()) store.removeReminders(shown.mapTo(HashSet()) { it.id })
         // Time routines: run on time, or skip when too late.
         val due = RoutinePlan.dueTimes(store.all(), last, now)
+        // Storage monitoring is local and sampled on this best-effort 15-minute scheduler tick.
+        val storageEvents = checkStorageThresholds()
         // Before-event runs: only while the event is still ahead.
         val (dueFires, rest) = store.fires.partition { it.at <= nowMs }
         if (dueFires.isNotEmpty()) store.fires = rest
@@ -214,9 +219,35 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
         if (RoutinePlan.retryPlaces(store.placesPaused, locationOn())) syncFences(force = true)
         setNextAlarm()
         for (d in due) if (d.late) Log.i(TAG, "skipped late time run of ${d.routineId}") else handle(RoutineEvent.TimeDue(d.routineId))
+        storageEvents.forEach { handle(it) }
         for (f in dueFires) {
             if (nowMs - f.at <= RoutinePlan.LATE_MAX_MS && f.startsAt > nowMs) handle(RoutineEvent.EventSoon(f.routineId, f.title, f.location, f.startsAt))
         }
+    }
+
+    /** Detects below-threshold crossings without looping while low; the first sample below the limit counts as a crossing. */
+    private fun checkStorageThresholds(): List<RoutineEvent.StorageThreshold> {
+        val routines = store.all().filter { it.enabled && it.trigger is Trigger.StorageBelow }
+        if (routines.isEmpty()) return emptyList()
+        val freeBytes = runCatching { StatFs(Environment.getExternalStorageDirectory().path).availableBytes }.getOrElse {
+            Log.w(TAG, "storage threshold sample failed: ${it.javaClass.simpleName}")
+            return emptyList()
+        }
+        val prefs = storageThresholdState
+        val activeKeys = routines.mapTo(HashSet()) { "${it.id}_${(it.trigger as Trigger.StorageBelow).bytes}" }
+        val events = ArrayList<RoutineEvent.StorageThreshold>()
+        val edit = prefs.edit()
+        for (routine in routines) {
+            val trigger = routine.trigger as Trigger.StorageBelow
+            val key = "${routine.id}_${trigger.bytes}"
+            val previous = if (prefs.contains(key)) prefs.getBoolean(key, false) else null
+            val sample = RoutinePlan.storageSample(previous, freeBytes, trigger.bytes)
+            if (sample.crossedDown) events += RoutineEvent.StorageThreshold(routine.id, freeBytes)
+            edit.putBoolean(key, sample.below)
+        }
+        prefs.all.keys.filter { it !in activeKeys }.forEach(edit::remove)
+        edit.commit()
+        return events
     }
 
     private fun setNextAlarm() {

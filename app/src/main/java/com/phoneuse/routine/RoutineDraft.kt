@@ -10,7 +10,8 @@ enum class TriggerKind(private val en: String, private val ko: String) {
     PLACE("Place", "장소"),
     NOTIFICATION("On notification", "알림이 오면"),
     DEVICE("Charger, earphones, car", "충전·이어폰·차"),
-    BEFORE_EVENT("Before event", "일정 전");
+    BEFORE_EVENT("Before event", "일정 전"),
+    STORAGE_BELOW("Low phone storage", "저장 공간 부족");
 
     val label: String get() = tr(en, ko)
 }
@@ -45,6 +46,7 @@ data class RoutineDraft(
     val deviceKind: DeviceKind = DeviceKind.CHARGER_CONNECTED,
     val deviceDetail: String = "",
     val eventMinutes: Int = 60,
+    val storageBelowGb: String = "5",
     val weekdaysOnly: Boolean = false,
     /** Minutes before a trigger may run it again: 0 = every time, [Conditions.ONCE_A_DAY] = once a day. */
     val cooldownMin: Int = Conditions.DEFAULT_COOLDOWN_MIN,
@@ -66,6 +68,8 @@ data class RoutineDraft(
 
     fun toRoutine(): RoutineParse {
         if (trigger == TriggerKind.PLACE && !hasPlace) return RoutineParse.Error(tr("Pick a place", "장소를 골라 주세요"))
+        val storageBytes = storageBelowGb.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 && it <= 1024 }?.let { (it * 1_000_000_000.0).toLong() }
+        if (trigger == TriggerKind.STORAGE_BELOW && storageBytes == null) return RoutineParse.Error(tr("Enter a storage limit above 0 and at most 1024 GB", "저장 공간 기준을 0 초과 1024GB 이하로 입력해 주세요"))
         val skipConfirm = sendWithoutConfirm && action == ActionKind.ASK
         if (skipConfirm && (sendTo.isBlank() || sendBody.isBlank())) {
             return RoutineParse.Error(tr("To send without confirming, enter a recipient and a message", "확인 없이 보내려면 받는 사람과 보낼 내용을 적어 주세요"))
@@ -76,6 +80,7 @@ data class RoutineDraft(
             TriggerKind.NOTIFICATION -> Trigger.Notification(notifPackage.trim().ifEmpty { null }, notifKeyword.trim().ifEmpty { null })
             TriggerKind.DEVICE -> Trigger.Device(deviceKind, deviceDetail.trim().ifEmpty { null })
             TriggerKind.BEFORE_EVENT -> Trigger.BeforeEvent(eventMinutes)
+            TriggerKind.STORAGE_BELOW -> Trigger.StorageBelow(storageBytes!!)
         }
         val a: RoutineAction = when (action) {
             ActionKind.ASK -> RoutineAction.Ask(prompt.trim(), needsDevice, steps)
@@ -126,6 +131,7 @@ data class RoutineDraft(
                 is Trigger.Notification -> d.copy(trigger = TriggerKind.NOTIFICATION, notifPackage = t.packageName.orEmpty(), notifKeyword = t.keyword.orEmpty())
                 is Trigger.Device -> d.copy(trigger = TriggerKind.DEVICE, deviceKind = t.kind, deviceDetail = t.detail.orEmpty())
                 is Trigger.BeforeEvent -> d.copy(trigger = TriggerKind.BEFORE_EVENT, eventMinutes = t.minutes)
+                is Trigger.StorageBelow -> d.copy(trigger = TriggerKind.STORAGE_BELOW, storageBelowGb = "%.3f".format(t.bytes / 1_000_000_000.0).trimEnd('0').trimEnd('.'))
             }
             return when (val a = r.action) {
                 is RoutineAction.Ask -> d.copy(action = ActionKind.ASK, prompt = a.prompt, needsDevice = a.needsDevice, steps = a.steps)

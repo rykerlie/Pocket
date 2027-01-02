@@ -20,9 +20,9 @@ Let a user describe a phone event and a response in ordinary language. Pocket sh
 - The task can use only the phone, connector, and other tools that are available for that run. App operation requires Accessibility and an unlocked device where applicable.
 - Routine message sending is not generally pre-approved. The optional send-without-confirm rule is limited to the exact recipient and body selected in the routine; other risky actions retain their confirmations.
 
-### Relevant gap
+### Relevant gap and current work
 
-Pocket can read current device status, including free storage, when a task runs. It does not currently have a storage-threshold event trigger or a background monitor that watches for a threshold crossing. File access permission is not itself an event subscription.
+Pocket can read current device status, including free storage, when a task runs. File access permission is not itself an event subscription. This branch adds a local free-storage-below trigger sampled by the routine scheduler about every 15 minutes (Android may delay it); it fires once on the first below-threshold sample and rearms after storage recovers. The implementation is still awaiting device verification.
 
 ## Product behavior to preserve
 

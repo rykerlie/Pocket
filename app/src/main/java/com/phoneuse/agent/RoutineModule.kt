@@ -112,7 +112,8 @@ internal class RoutineModule(private val access: RoutineAccess?) : ToolModule {
                     "the app looks the name up in the user's place memories, then on the map) | " +
                     "{type:\"notification\", package?, keyword?} (at least one) | " +
                     "{type:\"device\", kind:\"charger\"|\"bluetooth\"|\"headset\"|\"wifi\", detail?(device or Wi-Fi name)} | " +
-                    "{type:\"before_event\", minutes} (before calendar events that have a location). " +
+                    "{type:\"before_event\", minutes} (before calendar events that have a location) | " +
+                    "{type:\"storage_below\", bytes} (fires when available phone storage crosses below this byte threshold; sampled about every 15 minutes, Android may delay). " +
                     "conditions: {days?, time_from?, time_to?(HH:mm), only_when_unlocked?, cooldown_min?(default 60; 1440 = once a day)}. " +
                     "action: {type:\"ask\", prompt (what the agent should do each time, ${AgentPrompt.IN_USER_LANGUAGE}), needs_device (true if it must operate apps), " +
                     "steps?:[{text, device}]} | {type:\"notify\", text} (just a notification) | {type:\"open_app\", package, name?}.",

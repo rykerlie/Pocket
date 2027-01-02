@@ -43,6 +43,9 @@ sealed interface Trigger {
 
     /** [minutes] before a calendar event that has a location. */
     data class BeforeEvent(val minutes: Int) : Trigger
+
+    /** Fires once when the phone's available internal storage crosses below [bytes]. */
+    data class StorageBelow(val bytes: Long) : Trigger
 }
 
 /**

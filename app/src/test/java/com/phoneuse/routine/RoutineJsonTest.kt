@@ -28,6 +28,14 @@ class RoutineJsonTest {
     private val ask = """"action":{"type":"ask","prompt":"오늘 일정 알려줘"}"""
 
     @Test
+    fun parsesAndRoundTripsStorageThresholdTrigger() {
+        val routine = ok("""{"title":"Low storage","trigger":{"type":"storage_below","bytes":5000000000},$ask}""")
+        assertEquals(Trigger.StorageBelow(5_000_000_000L), routine.trigger)
+        assertEquals(routine, ok(RoutineJson.encode(routine).toString(), fromModel = false))
+        assertTrue(error("""{"title":"Bad threshold","trigger":{"type":"storage_below","bytes":0},$ask}""").contains("trigger.bytes"))
+    }
+
+    @Test
     fun parsesEveryTriggerKind() {
         assertEquals(
             Trigger.Time(7, 30, setOf(DayOfWeek.MONDAY, DayOfWeek.FRIDAY)),

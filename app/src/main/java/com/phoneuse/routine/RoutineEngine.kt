@@ -21,6 +21,9 @@ sealed interface RoutineEvent {
     /** [routineId]'s minutes-before point of an event with a location. */
     data class EventSoon(val routineId: Long, val title: String, val location: String, val startsAt: Long) : RoutineEvent
 
+    /** Available internal storage crossed below the routine's threshold. */
+    data class StorageThreshold(val routineId: Long, val freeBytes: Long) : RoutineEvent
+
     /** "지금 실행", "한 번 해보기" or the "잠금 해제 후 실행" notification: no trigger, condition or cooldown check. */
     data object Manual : RoutineEvent
 }
@@ -77,6 +80,7 @@ object RoutineEngine {
     fun matches(routine: Routine, event: RoutineEvent, state: EngineState = EngineState()): Boolean = when (val t = routine.trigger) {
         is Trigger.Time -> event is RoutineEvent.TimeDue && event.routineId == routine.id
         is Trigger.BeforeEvent -> event is RoutineEvent.EventSoon && event.routineId == routine.id
+        is Trigger.StorageBelow -> event is RoutineEvent.StorageThreshold && event.routineId == routine.id && event.freeBytes < t.bytes
         is Trigger.Place -> event is RoutineEvent.PlaceCrossed && event.routineId == routine.id && event.edge == t.on &&
             // Leaving counts only after an arrival was seen.
             (t.on == PlaceEdge.ENTER || routine.id in state.insidePlaces)
@@ -101,7 +105,7 @@ object RoutineEngine {
     private fun coolingDown(routine: Routine, now: ZonedDateTime): Boolean {
         val last = routine.cooldownFrom ?: return false
         // A chatty app or a flapping connection must not start model runs back to back.
-        val eventDriven = routine.trigger is Trigger.Notification || routine.trigger is Trigger.Device
+        val eventDriven = routine.trigger is Trigger.Notification || routine.trigger is Trigger.Device || routine.trigger is Trigger.StorageBelow
         val cooldown = if (eventDriven && routine.action !is RoutineAction.Notify) {
             maxOf(routine.conditions.cooldownMin, EVENT_MIN_COOLDOWN_MIN)
         } else {

@@ -45,6 +45,21 @@ class RoutinePlanTest {
     }
 
     @Test
+    fun storageThresholdCrossesOnceAndRearmsAfterRecovery() {
+        assertEquals(RoutinePlan.StorageSample(true, true), RoutinePlan.storageSample(null, 4_900_000_000L, 5_000_000_000L))
+        assertEquals(RoutinePlan.StorageSample(true, false), RoutinePlan.storageSample(true, 4_800_000_000L, 5_000_000_000L))
+        assertEquals(RoutinePlan.StorageSample(false, false), RoutinePlan.storageSample(true, 5_100_000_000L, 5_000_000_000L))
+        assertEquals(RoutinePlan.StorageSample(true, true), RoutinePlan.storageSample(false, 4_900_000_000L, 5_000_000_000L))
+    }
+
+    @Test
+    fun storageThresholdSchedulesBestEffortPollAndStopsWhenDisabled() {
+        val r = r(3, Trigger.StorageBelow(5_000_000_000L))
+        assertEquals(ms(now.plusMinutes(15)), RoutinePlan.nextWake(listOf(r), emptyList(), emptyList(), null, now)?.toEpochMilli())
+        assertNull(RoutinePlan.nextWake(listOf(r.copy(enabled = false)), emptyList(), emptyList(), null, now))
+    }
+
+    @Test
     fun nextWakeIsTheEarliestPendingThing() {
         val routines = listOf(r(1, Trigger.Time(23, 0)), r(2, Trigger.Device(DeviceKind.CHARGER_CONNECTED)))
         assertEquals(ms(now.withHour(23)), RoutinePlan.nextWake(routines, emptyList(), emptyList(), null, now)?.toEpochMilli())

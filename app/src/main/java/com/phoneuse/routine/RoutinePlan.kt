@@ -18,6 +18,9 @@ object RoutinePlan {
     /** A time run that comes more than this late (phone off, alarm delayed) is skipped rather than run at a wrong time. */
     const val LATE_MAX_MS = 30 * 60_000L
 
+    /** Best-effort low-storage polling cadence; Android may defer alarms in Doze or OEM battery saver. */
+    const val STORAGE_POLL_INTERVAL_MS = 15 * 60_000L
+
     /** How far ahead BeforeEvent routines look at the calendar. */
     const val EVENT_HORIZON_MS = 36 * 60 * 60_000L
 
@@ -88,8 +91,17 @@ object RoutinePlan {
             fires.forEach { add(it.at) }
             calendarRefreshAt?.let { add(it) }
             placesRetryAt?.let { add(it) }
+            if (routines.any { it.enabled && it.trigger is Trigger.StorageBelow }) add(now.toInstant().toEpochMilli() + STORAGE_POLL_INTERVAL_MS)
         }
         return times.minOrNull()?.let { Instant.ofEpochMilli(it) }
+    }
+
+    data class StorageSample(val below: Boolean, val crossedDown: Boolean)
+
+    /** First sample below the threshold counts as a crossing; while below it stays quiet until storage recovers. */
+    fun storageSample(previouslyBelow: Boolean?, freeBytes: Long, thresholdBytes: Long): StorageSample {
+        val below = freeBytes < thresholdBytes
+        return StorageSample(below, below && previouslyBelow != true)
     }
 
     /** One step of draining the deferred queue (see [drainStep]). */

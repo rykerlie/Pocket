@@ -50,6 +50,7 @@ object RoutinePermissions {
                 else -> Unit
             }
             is Trigger.BeforeEvent -> add(Need(CALENDAR, PermissionCard(tr("Calendar", "캘린더"), listOf(CALENDAR))))
+            is Trigger.StorageBelow -> Unit
             is Trigger.Notification -> add(Need(LISTENER, PermissionCard(tr("Notification access", "알림 읽기"), emptyList(), PermissionCard.SETTINGS_NOTIFICATION_LISTENER)))
             else -> Unit
         }
