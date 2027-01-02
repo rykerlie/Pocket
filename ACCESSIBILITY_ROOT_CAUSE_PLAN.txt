@@ -1,0 +1,60 @@
+Accessibility Root-Cause and Durable-Fix Plan
+===========================================
+
+Goal
+----
+Find and fix why Android is not keeping OpenPhoneUse's Accessibility service bound. Do not call the problem fixed just because Android's enabled-setting says “on” or a Shizuku settings write says “RESTORED”. Verify that the service is actually bound and usable on the affected phone.
+
+Evidence from the latest export
+-------------------------------
+- At task start: secureEnabledService=true and globalAccessibility=true.
+- The app had no live service: localInstance=false and localConnection=false.
+- Shizuku was running, permission was granted, and recoverySetting=true.
+- The monitor's own content-provider probe was UNKNOWN with exit 2; the framework check was UNHEALTHY.
+- Shizuku reported several successful settings repairs/rebinds, but none produced a live app-side Accessibility connection by the time the task failed.
+- Some monitor checks saw component-missing and then restored the enabled-service entry.
+- The attempted open_app action did not run; failure occurred before the task could engage Accessibility.
+
+Conclusion so far: the immediate failure is a missing/unhealthy Android Accessibility binding, not a disconnected Shizuku shell or a terminal-tool failure. The log does not prove why Android failed to bind or keep the service bound. The “RESTORED” and “REBOUND” lines confirm settings writes, not that Android completed a working bind.
+
+Research
+--------
+- A Bitwarden report on Xiaomi 15 Pro / Android 17 / HyperOS describes the setting remaining enabled while the service is stuck in “Binding services” and absent from “Bound services”; its report says manually launching the app makes the service connect. The report is open, so it is a close symptom match, not a confirmed fix: [2](https://github.com/bitwarden/android/issues/7631).
+- A separate HyperOS 3 / Android 16 report describes Xiaomi Security Center removing an accessibility service after a security scan. That report includes a Security Center alert and an enabled-list removal; our export has no such alert, so do not assume this is the cause: [3](https://github.com/ssssshql/fkssj/issues/5).
+- Android's service contract requires the AccessibilityService action and BIND_ACCESSIBILITY_SERVICE permission. This app declares both. The manifest's exported setting and Xiaomi-specific bind behavior still need validation on the target OS; neither should be declared the cause without a device-side check. Android reference: [1](https://developer.android.com/reference/android/accessibilityservice/AccessibilityService).
+
+Plan
+----
+1. Capture the system's actual bind state at failure, read-only.
+   - Add a bounded, privacy-reviewed Shizuku snapshot of `dumpsys accessibility` with only the Enabled, Bound, Binding, and Crashed service sections; record whether OpenPhoneUse is present in each.
+   - Record whether the OpenPhoneUse process is running, package/service component resolution, the Android/MIUI/HyperOS build identifiers, and the app-side onServiceConnected/onUnbind/onDestroy lifecycle counters/timestamps.
+   - Capture only a short, filtered system log window around service bind/unbind/crash/PolicyMaker events. Do not export unrelated app logs, prompts, screen text, or command contents.
+   - Record monitor probe stdout/stderr and exit status without suppressing the reason for probe failure. Separate “probe could not run” from “probe returned unhealthy”.
+
+2. Compare the evidence to identify one cause before changing recovery policy.
+   - Enabled=true + Binding entry + app process absent or OEM unbind log: investigate HyperOS process/OEM policy and whether bringing the app process foreground is required.
+   - Enabled=true + Crashed entry or app process starts/exits: inspect the captured exception and fix service initialization/lifecycle code.
+   - Enabled=true + no Bound/Binding entry, with unresolved component or manifest/bind denial: verify the final merged manifest, resolved service class, exported/bind-permission behavior, and install/update state.
+   - Provider probe exit 2 while `dumpsys` says Bound: fix the health probe/permission/parser before allowing its UNKNOWN result to drive recovery.
+   - Enabled=false or component absent without an app-initiated rebind: distinguish a user/OEM setting removal from the monitor's own changes using timestamps and filtered logs.
+
+3. Compare against the known-working older source before changing service declarations.
+   - Git history shows the original OpenPhoneUse source already declared PhoneUseAccessibilityService with `android:exported="false"`; its service class and accessibility XML are unchanged by the later Shizuku recovery commits. Therefore exported=false is not a regression relative to that older code, and changing it based only on a generic example would be speculative. The attempted exported=true edit was reverted.
+   - The notable Accessibility-specific additions after the baseline are the Shizuku monitor/provider and automatic enabled-list repair/force-rebind behavior. The user's trace shows this monitor repeatedly writing Accessibility settings and resetting the binding without regaining a live connection. This is a concrete regression-risk in our recovery layer, not proof that it caused the initial loss.
+   - Next code fix should make automatic recovery non-destructive: stop continuously rewriting the enabled-services setting and stop periodic forced rebinds; retain user-triggered recovery only with post-action live-health verification. This avoids the recovery layer repeatedly disturbing a service that the old app left to Android.
+   - Keep enabled-setting, live binding, app process, and health probe as separate signals. A settings write is never proof of recovery. Preserve other enabled services and the user's global Accessibility-off choice.
+   - If the older app still loses binding with the recovery monitor removed, then targeted Android framework evidence is needed; do not infer Xiaomi/HyperOS or make more manifest changes.
+
+4. Verify the actual fix.
+   - Unit-test the monitor's enabled/binding/probe state classification, retries/backoff, and “settings write is not live recovery” behavior.
+   - Build and run the Android test workflow after the diagnosis-driven code change.
+   - On the affected phone, verify `dumpsys accessibility` shows OpenPhoneUse under Bound services, the app-side instance/connection is live, the content-provider health probe succeeds, and a screen operation works after the same trigger (cold start, task start, or disconnect).
+   - Reproduce once more and confirm the exported snapshot is healthy and has no repeated failed repair loop. Only then call it fixed.
+
+User/device evidence needed
+--------------------------
+The next build should collect the bounded, filtered read-only snapshot above. If it still cannot identify an OEM bind denial, the only extra user-side evidence needed is the phone model and MIUI/HyperOS/Android build shown in Settings; do not ask for a full unfiltered logcat.
+
+Current status
+--------------
+Implemented in OpenPhoneUse 0.0.50: removed the periodic monitor startup from Settings; Shizuku recovery is now one-shot and starts only after the app's live Accessibility connection check fails. The one-shot recovery preserves global Accessibility-off, repairs a missing service entry, force-rebinds only when the live service is confirmed unhealthy, and makes no change when health is unknown. Restored the older OpenPhoneUse user-facing Accessibility messages. Build/verification is pending.

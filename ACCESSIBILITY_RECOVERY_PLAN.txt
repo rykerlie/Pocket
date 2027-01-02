@@ -1,0 +1,52 @@
+OpenPhoneUse Accessibility Recovery Plan
+========================================
+
+Goal
+----
+Stop accessibility-service failures from ending a screen-control task when Shizuku recovery is available. Restore the service when safe, confirm it is usable again, and resume only with a fresh screen. Do not replay a possibly completed user action.
+
+What the code currently does
+----------------------------
+- AgentLoop maps every ServiceUnavailableException to “Accessibility service was turned off,” without verifying Android's enabled-service setting.
+- ToolExecutor waits briefly for a reconnect after a screen-tool exception. It does not initiate repair there.
+- AccessibilityRepairUserService already has Shizuku-side logic to restore the OpenPhoneUse enabled-service entry or rebind the service. The monitor runs only when Shizuku Accessibility recovery is enabled.
+
+Implementation steps
+--------------------
+1. Start recovery at every app-side failure entry point.
+   - Cover all Accessibility-dependent DEVICE_TOOLS, the read-only list_apps tool, initial screen observation, initial overlay engagement, and the active-task disconnect watcher.
+   - When the user's Shizuku recovery setting is enabled, start or ensure the existing monitor is running at the failure point.
+   - Do not silently enable recovery or change Android Accessibility settings when the user has not armed recovery.
+
+2. Confirm recovery, not just a status flag.
+   - Wait within a bounded timeout for the Accessibility service to reconnect.
+   - Attempt a fresh screen read after reconnect. Treat a failed fresh read as not recovered, even if a connection flag briefly says true.
+   - If recovery is unavailable or fails, preserve the task's actual failure reason (monitor start/permission/repair/timeout) rather than claiming Android definitely turned the service off.
+
+3. Resume safely.
+   - Never automatically replay an interrupted device action: it may already have reached the device.
+   - Retry only list_apps after recovery because it is read-only. For all other device operations, return “recovered; action not replayed; fresh screen attached” so the agent can inspect the current screen and decide what to do next.
+
+4. Correct the user-facing failure classification.
+   - Replace the unconditional “Accessibility service was turned off” mapping with evidence-based wording.
+   - Report “service disabled in Android settings” only when the enabled-service and global Accessibility settings confirm that state. Otherwise distinguish unavailable binding, recovery failure, and unknown state.
+
+5. Verify.
+   - Add focused tests for recovery disabled, Shizuku unavailable, repair/reconnect success, repair timeout/failure, stale connection flag, and ensuring an interrupted action is not replayed.
+   - Run unit tests and build the debug APK. Do not call this fixed unless both complete successfully.
+
+User help needed
+----------------
+No new diagnostic export is needed for this code change. If recovery is currently disabled in OpenPhoneUse settings, the app will not alter Android Accessibility settings without the user's opt-in; enable the existing “Shizuku Accessibility recovery” setting before expecting automatic repair.
+
+Implementation status
+---------------------
+Implemented, not yet build-verified:
+- ToolExecutor now starts the existing Shizuku monitor at an Accessibility failure when recovery is armed, then waits for the connection and verifies recovery by reading a fresh screen.
+- The interrupted action is never replayed; a successful recovery returns the fresh screen so the agent can reconsider the action.
+- Recovery-disabled and monitor-start failures are carried as specific failure details instead of asserting that Android turned Accessibility off. The list_apps read is also routed through recovery; it alone is retried after recovery because it is read-only.
+- If recovery ultimately fails, capture the enabled-service setting, global Accessibility setting, local service instance/connection, live probe, Shizuku status/permission, recovery setting, and monitor trace at that failure. Preserve the complete failure detail in the Developer diagnostics tool-response event so the export can distinguish Android-disabled from binding-loss/repair cases.
+- AgentLoop's generic failure wording now says Accessibility is unavailable, not definitively turned off.
+- Added focused assertions for reporting the recovery-not-armed reason and preserving a detailed service-failure reason.
+
+Verification is still blocked locally: Gradle could not start because this environment has no Java runtime (JAVA_HOME unset and no java executable found). Do not call the change fixed until tests and APK build pass in an environment with Java.

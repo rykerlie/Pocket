@@ -1,0 +1,154 @@
+package com.phoneuse.agent
+
+import com.phoneuse.chat.ConversationSearch
+import com.phoneuse.memory.InMemoryMemoryStore
+import com.phoneuse.model.InputItem
+import com.phoneuse.model.ToolSpec
+import com.phoneuse.phone.AlarmSource
+import com.phoneuse.phone.AlarmTool
+import com.phoneuse.phone.CalendarSource
+import com.phoneuse.phone.CalendarTool
+import com.phoneuse.phone.CallLogSource
+import com.phoneuse.phone.CallLogTool
+import com.phoneuse.phone.CallSource
+import com.phoneuse.phone.CallTool
+import com.phoneuse.phone.ContactAdder
+import com.phoneuse.phone.ContactWriter
+import com.phoneuse.phone.ContactsSource
+import com.phoneuse.phone.ContactsTool
+import com.phoneuse.phone.ControlsSource
+import com.phoneuse.phone.ControlsTool
+import com.phoneuse.phone.LocationSource
+import com.phoneuse.phone.LocationTool
+import com.phoneuse.phone.NotificationSource
+import com.phoneuse.phone.NotificationTool
+import com.phoneuse.phone.PhotoSource
+import com.phoneuse.phone.PhotosTool
+import com.phoneuse.phone.PlaceSearch
+import com.phoneuse.phone.RecipientResolver
+import com.phoneuse.phone.SmsSource
+import com.phoneuse.phone.SmsTool
+import com.phoneuse.routine.ReminderScheduler
+import com.phoneuse.screen.ScreenSnapshot
+import kotlinx.serialization.json.JsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlinx.coroutines.runBlocking
+import java.lang.reflect.Proxy
+import java.security.MessageDigest
+
+/**
+ * Pins the tool list the model sees: names, order, descriptions and schemas. They are part of the prompt and
+ * its cache, so a refactor of how tools are declared must not change a byte of them. When a tool really
+ * changes, update the expected names and hashes here on purpose.
+ */
+class ToolSpecsPinTest {
+    /** A source that is never called: the tools are only built so that their specs are offered. */
+    private inline fun <reified T> stub(): T =
+        Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, _, _ -> null } as T
+
+    private fun device() = FakeDeviceController(listOf(ScreenSnapshot("com.app", 1080, 2400, emptyList())))
+
+    private val connector = object : ConnectorTools {
+        override val specs = listOf(ToolSpec("mcp__notion__search", "Search", JsonObject(emptyMap())))
+        override fun handles(name: String) = name == "mcp__notion__search"
+        override suspend fun call(name: String, args: JsonObject, gate: UserGate) = ToolResult("", null, null, null)
+    }
+
+    /** Every optional part present: the longest tool list a run can have. */
+    private fun full() = ToolExecutor(
+        device(), FakeUserGate(),
+        memory = MemoryAccess(InMemoryMemoryStore(), ConversationSearch { _, _, _ -> emptyList() }),
+        phone = PhoneAccess(
+            LocationTool(stub<LocationSource>()), stub<PlaceSearch>(), stub<ReminderScheduler>(),
+            contacts = ContactsTool(stub<ContactsSource>()),
+            calendar = CalendarTool(stub<CalendarSource>()) { emptyList() },
+            alarms = AlarmTool(stub<AlarmSource>()),
+            photos = PhotosTool(stub<PhotoSource>(), null, { emptyList() }),
+            calls = CallTool(stub<CallSource>(), RecipientResolver(stub<ContactsSource>())),
+            controls = ControlsTool(stub<ControlsSource>()),
+            callLog = CallLogTool(stub<CallLogSource>()),
+            contactAdder = ContactAdder(stub<ContactWriter>()),
+        ),
+        connectors = connector,
+        messaging = MessagingAccess(NotificationTool(stub<NotificationSource>()), SmsTool(stub<SmsSource>())),
+        routines = RoutineAccess(null, null),
+    )
+
+    private fun hash(specs: List<ToolSpec>): String {
+        val text = specs.joinToString("\u0002") { "${it.name}\u0001${it.description}\u0001${it.parameters}" }
+        return MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+
+    @Test fun fullToolListIsPinned() {
+        val specs = full().specs
+        assertEquals(FULL_NAMES, specs.map { it.name })
+        assertEquals(FULL_HASH, hash(specs))
+    }
+
+    @Test fun noToolTellsTheModelToWriteKorean() {
+        for (s in full().specs) assertFalse(s.name, "${s.description}${s.parameters}".contains("in Korean"))
+    }
+
+    @Test fun screenControlOffHidesAndRejectsScreenActions() = runBlocking {
+        val executor = ToolExecutor(device(), FakeUserGate(), screenControl = false)
+        val forbidden = setOf(
+            "refine_grid", "tap_grid", "get_screen", "screenshot", "analyze_canvas", "tap_and_verify", "tap", "long_press", "type_text", "scroll", "swipe", "drag", "spread_tap", "zoom_in", "zoom_out", "pinch",
+            "rotate", "two_finger_swipe", "press_key", "batch", "delegate", "open_app", "open_uri", "wait",
+        )
+        assertTrue(forbidden.intersect(executor.specs.map { it.name }.toSet()).isEmpty())
+        for (name in forbidden) {
+            val call = InputItem.FunctionCall("screen-off-$name", name, "{}")
+            val message = executor.execute(call, null).output
+            assertTrue(name, message.contains("screen control is disabled"))
+            assertTrue(name, message.contains("accessibility service is a separate setting"))
+        }
+    }
+
+    @Test fun screenCaptureOffHidesAndRejectsScreenReads() = runBlocking {
+        val executor = ToolExecutor(device(), FakeUserGate(), screenshots = false)
+        assertTrue(executor.specs.any { it.name == "get_screen" }) // local OCR does not send the bitmap
+        assertFalse(executor.specs.any { it.name in setOf("screenshot", "analyze_canvas", "tap_and_verify", "refine_grid", "tap_grid") })
+        val textOnlyScreen = executor.execute(InputItem.FunctionCall("text-only-screen", "get_screen", "{}"), null)
+        assertFalse(textOnlyScreen.output.contains("screen capture is off"))
+        assertNull(textOnlyScreen.screenshot)
+        for (name in listOf("screenshot", "analyze_canvas", "tap_and_verify", "refine_grid", "tap_grid")) {
+            val call = InputItem.FunctionCall("capture-off-$name", name, "{}")
+            assertTrue(name, executor.execute(call, null).output.contains("requires screenshots"))
+        }
+    }
+
+    @Test fun bareToolListIsPinned() {
+        val specs = ToolExecutor(device(), FakeUserGate()).specs
+        assertEquals(BARE_NAMES, specs.map { it.name })
+        assertEquals(BARE_HASH, hash(specs))
+    }
+
+    private companion object {
+        val BARE_NAMES = listOf(
+            "analyze_canvas", "tap_and_verify", "tap", "long_press", "type_text", "scroll", "swipe", "drag", "spread_tap", "zoom_in", "zoom_out", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "list_apps",
+            "screenshot", "wait", "batch", "delegate", "get_screen", "refine_grid", "tap_grid",
+            "list_dir", "search_files", "file_info", "mkdir", "move_file", "move_files", "copy_file", "rename_file", "trash_files",
+            "ask_user", "hand_to_user", "open_route", "show_card", "finish", "update_plan", "web_search", "read_document",
+        )
+        val FULL_NAMES = listOf(
+            "analyze_canvas", "tap_and_verify", "tap", "long_press", "type_text", "scroll", "swipe", "drag", "spread_tap", "zoom_in", "zoom_out", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "list_apps",
+            "screenshot", "wait", "batch", "delegate", "get_screen", "refine_grid", "tap_grid",
+            "list_dir", "search_files", "file_info", "mkdir", "move_file", "move_files", "copy_file", "rename_file", "trash_files",
+            "ask_user", "hand_to_user",
+            "remember", "forget", "recall", "search_conversations",
+            "get_location", "geocode", "open_route", "remind_at", "find_contact", "call", "calendar_list", "calendar_add",
+            "next_alarm", "set_alarm", "set_timer", "photos_find", "photos_look", "photos_album", "set_wallpaper",
+            "make_routine", "show_card", "finish",
+            "notifications_recent", "dismiss_notifications", "sms_search", "send_sms",
+            "update_plan",
+            "flashlight", "set_volume", "media_control", "device_status", "recent_calls", "add_contact",
+            "web_search", "read_document", "mcp__notion__search",
+        )
+        const val BARE_HASH = "776dae1cf323a16e789adf498648fa97d9be0ff0bdc5c8204d9685626389eff2"
+        const val FULL_HASH = "5f2da5416c997a1758d3acb82aa987a00db2c5d53fcdbcd273ec1fac101e0746"
+    }
+}

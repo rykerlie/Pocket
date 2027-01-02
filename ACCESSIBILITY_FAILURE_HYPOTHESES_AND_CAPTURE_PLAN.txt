@@ -1,0 +1,69 @@
+OpenPhoneUse Accessibility Failure: Hypotheses and Capture Plan
+==============================================================
+
+Known facts from the attached failure export
+--------------------------------------------
+- Android's global Accessibility setting was on.
+- Shizuku was running and permission was granted.
+- OpenPhoneUse's local Accessibility service instance and connection were absent.
+- Shizuku reported `REBOUND`, but that message means the settings/rebind command completed its own checks; it is not proof that Android bound the service.
+- The final snapshot reported `secureEnabledService=false`, so Android's enabled-service list did not contain OpenPhoneUse at snapshot time.
+- No filtered Android bind/crash log was included. The exact root cause is not yet known.
+
+Hypotheses to test (not conclusions)
+------------------------------------
+1. **The enabled-service entry was lost during or after rebind.** The recovery briefly removes and re-adds OpenPhoneUse. The final snapshot says it was absent. A failed restore, Android clearing it afterward, or another writer changing the list could explain this. The current evidence cannot distinguish these.
+2. **Android accepted the entry but did not bind the service.** The framework could be stuck in Binding, decline a bind, or unbind after attempting it. Need the framework's Bound/Binding/Crashed state and relevant system logs.
+3. **The OpenPhoneUse process or service failed during startup.** A crash, exception in `onServiceConnected`, initialization hang, or process kill could leave no live local instance. Need package-filtered process/lifecycle/crash evidence.
+4. **The component is not resolvable or not enabled in the installed package.** The secure setting may contain a component Android cannot resolve because of an installed-package/manifest mismatch, disabled component, package update, or wrong component string. Need PackageManager resolution plus installed package/service metadata.
+5. **The Shizuku command and app are operating under different Android users/profiles.** Both used `current` in the command, but we have no captured user IDs to verify that they refer to the same user/profile in this device's context.
+6. **A concurrent settings change raced with recovery.** User/system settings activity, package update, another recovery process, or Android policy could remove/change the entry after the recovery's verification.
+7. **A device background or security policy blocked or killed the bind.** Android/OEM background restrictions, restricted settings, security policy, or an enterprise profile may affect service start/bind. There is no device model/build or policy log in this export; do not assume a specific OEM.
+8. **The probe/parser reported health incorrectly.** The old monitor used a content-provider probe and parsed `dumpsys`; either can be UNKNOWN or stale. This could explain why a rebind was selected, but it does not by itself explain the final missing enabled-list entry or absent app-side instance.
+9. **A transient timing/race issue occurred.** The service may bind later than the current wait, or connect and disconnect between observations. Timestamped lifecycle and framework snapshots can confirm or rule this out.
+10. **Shizuku transport/authorization failed before the operation.** This is less supported because Shizuku was reported running/authorized and the command returned `REBOUND`; still capture its exact command exit/stdout/stderr and target state rather than trusting the label.
+
+Global Accessibility being off is ruled out for this event by `globalAccessibility=true`.
+
+Minimal, privacy-limited capture plan
+------------------------------------
+Capture only after the normal OpenPhoneUse live-service check says unavailable, and only for one recovery attempt. Do not start a repeating monitor. Generate a correlation ID and use monotonic timestamps so every line belongs to this one attempt.
+
+A. Immediately before Shizuku changes anything, record:
+- wall-clock time and elapsed-realtime time;
+- Android SDK/build fingerprint (model and OS build only, no device serial/account identifiers);
+- current Android user/profile ID for the app and Shizuku command;
+- global `accessibility_enabled` value and exact enabled-service component entries;
+- whether the app process is alive (PID only for correlation), local service instance/connection, and provider health result including command exit code and stderr;
+- `dumpsys accessibility` excerpts for Enabled, Bound, Binding, and Crashed services, retaining only the OpenPhoneUse component and minimal nearby state.
+
+B. Record the recovery operation itself:
+- action selected (`repair-missing-entry`, `force-rebind`, `skip-global-off`, `skip-unknown`, or `already-healthy`);
+- command start/end times, exact exit code, bounded stdout/stderr, and settings read-back immediately after each write;
+- explicitly distinguish “setting entry restored” from “live Accessibility connection restored”. Never label a setting write as successful recovery.
+
+C. After the operation, sample at 0, 0.5, 2, 5, 10, and 25 seconds (stop early if live health succeeds):
+- global setting and component-list membership;
+- app process PID/alive state, in-app instance/connection state, and health-provider output/exit;
+- filtered `dumpsys accessibility` Bound/Binding/Crashed state.
+Record the first successful `onServiceConnected` and subsequent `onUnbind`/`onDestroy` lifecycle callbacks with timestamps and exception class/message. If no callback occurs, record “no callback”, not “rebind succeeded”.
+
+D. Capture a short filtered logcat interval (about 10 seconds before through 10 seconds after the attempt), limited to OpenPhoneUse service lifecycle/crash messages and relevant system bind/unbind/process-kill messages. Include only tags/lines needed to distinguish bind rejection, crash, kill, or policy removal. Exclude screenshots, screen text, prompts, tool arguments, other apps' content, account data, and full unfiltered logcat.
+
+Interpretation guide
+-------------------
+- Entry absent immediately after write/read-back: recovery command or user/profile/component mismatch.
+- Entry present after write but disappears later: Android/system policy or concurrent writer; correlate filtered logs and timestamps.
+- Entry present + Binding but never Bound, no app process: framework/OEM bind/start policy path.
+- Entry present + app process starts then crashes/exits: inspect only the matching exception and service lifecycle.
+- Entry present + app process alive + Bound but provider says UNKNOWN: provider permission/implementation issue; do not force-rebind on UNKNOWN.
+- Live provider says healthy but app UI says no instance/connection: app-side state publication/race issue.
+- A late `onServiceConnected` after the app already failed: wait-window/timeout race.
+
+Decision rule
+--------------
+Do not guess from `REBOUND`. Use the first observation that diverges from the expected sequence (settings entry, process start, framework bind, app callback, provider health) to identify the failing layer. Make the smallest fix for that proven layer, then verify on the affected device that it shows Bound, the app-side connection is live, and a screen operation succeeds.
+
+Implemented in OpenPhoneUse 0.0.52, optimized in 0.0.53
+--------------------------------------------------------
+The one-shot Shizuku recovery result includes a bounded pre/post-action snapshot with user ID, global setting, service-list membership, app PID, package service resolution, and Enabled/Bound/Binding/Crashed membership. It includes at most 12 filtered matching service lifecycle/bind/crash log lines. If the app's reconnect wait still expires, it captures a second read-only Shizuku snapshot after that wait, so it can show whether the enabled entry disappeared later. The app's developer fault snapshot includes OS/model and local lifecycle callbacks. Collection runs only after OpenPhoneUse's own live-service check fails; Settings does not start a periodic monitor. In 0.0.53, detailed evidence collection is deferred until reconnect times out so it does not delay recovery, and duplicate concurrent recovery attempts reuse the first result. On-device behavior still requires testing.

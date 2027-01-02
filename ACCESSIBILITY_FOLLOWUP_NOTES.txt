@@ -1,0 +1,33 @@
+OpenPhoneUse follow-up notes
+============================
+
+Carry-forward: Accessibility failure
+------------------------------------
+- User wants to revisit this when the Accessibility failure happens again, using the next failure evidence to identify the cause rather than guessing.
+- Current diagnostic APK: OpenPhoneUse 0.0.52. Direct download: https://github.com/rykerlie/Pocket/releases/download/v0.0.52/OpenPhoneUse-accessibility-diagnosis-v0.0.52.apk
+- Shizuku recovery is one-shot after OpenPhoneUse detects its live Accessibility connection is unavailable; it no longer starts a periodic monitor from Settings.
+- On a failed one-shot attempt, the app records bounded before/after settings, package resolution, process PID, framework Enabled/Bound/Binding/Crashed presence, filtered service logs, and a post-wait snapshot. No device test has yet confirmed the cause or a durable fix.
+- When the issue recurs: export the task diagnostics and inspect `ONE_SHOT_ACCESSIBILITY_EVIDENCE`, especially pre/action/post versus `postWaitEvidence`, and whether logs show bind, process crash/kill, or setting removal. Do not treat `REBOUND` as proof of a successful connection.
+
+New issue reported: screen-control overlay disappears mid-run
+------------------------------------------------------------
+User expects the original upstream OpenPhoneUse behavior: while AI screen control is active, the red screen outline and the AI control UI at the bottom remain visible until the task finishes. In the current app, during a run these disappear; the user can interact with the phone as if AI has stopped. After about 15–45 seconds, the red outline/UI return and the task resumes from the same screen/action position. The user noticed the API request count had increased by one around this behavior.
+
+Status and likely code path
+---------------------------
+- This is related to Accessibility disconnect/recovery rather than a separate UI-only issue. The red border and bottom controls are `TYPE_ACCESSIBILITY_OVERLAY` windows owned by `PhoneUseAccessibilityService`; Android removes them when that service unbinds/dies.
+- `AgentRunner` watches `PhoneUseAccessibilityService.connected`. On disconnect it invokes Shizuku recovery synchronously, then waits for reconnect; on reconnect it releases the old overlay and engages a new one. The heavy evidence gathering inside `recoverOnce` ran before reconnect waiting and could extend the invisible/unblocked interval. A rebind also intentionally interrupts the service.
+- This is a strong code-level explanation for the observed disappearance/reappearance delay, but the exact first cause of the service disconnect remains unknown. The service overlay cannot remain attached while its Accessibility service is unbound; the recovery path can reduce the gap, not make the service connection immortal.
+- OpenPhoneUse 0.0.53 deferred heavyweight evidence gathering until the reconnect wait expired and deduplicated overlapping recovery calls. The user reports the task still closes sometimes, so that mitigation was insufficient.
+- Follow-up hypothesis: when the live connection check has already failed but the service remains listed in enabled_accessibility_services, the one-shot Shizuku path force-rebound it. That write can itself interrupt a service that Android might otherwise be rebinding. In 0.0.54, the one-shot path avoids any write/rebind when the service is already listed; it only repairs a missing entry when global Accessibility remains on. The result explicitly labels the still-unclassified case for Developer diagnostics. This does not establish the original disconnect cause.
+- Alternative hypotheses remain: Android/OEM process kill or binding failure, enabled-service entry removal/race, or a stale/false-negative live health probe. On failure, Developer diagnostics preserves enabled/global setting state, local connection/live probe, lifecycle callbacks, app PID, package resolution, and bounded bind/crash logs to distinguish these.
+- User confirms the repeated-cycle diagnostic file was captured on 0.0.54, so the earlier 0.0.53 force-rebind path cannot explain that run. The file shows six unbind/destroy/connect cycles and ends in Accessibility failure, while post-reconnect snapshots report enabled/global=true. It does not contain each one-shot action result or app version; in 0.0.55, record app version in fault snapshots and include the one-shot pre/action/post result on every successful reconnect. This should distinguish missing-entry repairs from already-listed/no-rebind episodes.
+- A short disappearance is still possible because Android removes `TYPE_ACCESSIBILITY_OVERLAY` windows when the Accessibility service is unbound. The underlying Android disconnect and the behavior on the user's phone are not yet proven fixed. Verify that the outline/UI returns promptly, that the task does not issue device actions while the overlay is absent, and that it does not cancel after the reconnect timeout.
+
+When resuming this issue
+------------------------
+1. Compare the exact overlay lifecycle in the current code against the original upstream OpenPhoneUse version the user means (not the `Skydive` feature/current app and not the Pocket fork's first source commit).
+2. Trace timestamped events in `AgentRunner`'s disconnect watcher, `OverlaySession.engage/releaseNow`, `PhoneUseAccessibilityService.onServiceConnected/onUnbind/onDestroy`, and Shizuku recovery. Determine why user input is unblocked while the AI task still runs and why the UI comes back after 15–45 seconds.
+3. Correlate overlay disappearance/return with the API request count and task/tool diagnostics. Add only privacy-safe lifecycle/overlay timing diagnostics if existing traces cannot establish the sequence.
+4. Preserve the expected contract: red outline and bottom AI control UI stay visible and input-blocking throughout active screen control, unless the user intentionally hands control back or the task finishes. Any recovery pause must not silently leave the phone freely interactive while the agent remains active.
+5. Build only after a diagnosis-driven fix; then verify the overlay stays present through a long task and an Accessibility disconnect/reconnect.

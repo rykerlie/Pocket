@@ -1,0 +1,104 @@
+name: Verify Android app
+
+on:
+  push:
+    branches:
+      - arena/13847527-pocket
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+      - name: Set up Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+      - name: Restore stable debug signing key
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        shell: bash
+        run: |
+          if [[ -z "$DEBUG_KEYSTORE_BASE64" ]]; then
+            echo 'DEBUG_KEYSTORE_BASE64 repository secret is missing.' >&2
+            exit 1
+          fi
+          mkdir -p "$HOME/.android"
+          printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
+      - name: Run unit tests
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew testDebugUnitTest \
+            --tests 'com.phoneuse.agent.AgentPromptTest' \
+            --tests 'com.phoneuse.app.ShizukuAccessibilityRecoverySettingsTest' \
+            --tests 'com.phoneuse.shizuku.AccessibilityRuntimeHealthTest' \
+            --tests 'com.phoneuse.model.ChatCompletionsClientTest' \
+            --tests 'com.phoneuse.agent.ScreenGridTest' \
+            --tests 'com.phoneuse.agent.ToolSpecsPinTest' \
+            --tests 'com.phoneuse.agent.ToolExecutorTest.textOnlySettingKeepsScreenshotsOut' \
+            --tests 'com.phoneuse.agent.TextOnlyElementAssemblerTest' \
+            --tests 'com.phoneuse.screen.TransientUiMessagesTest' \
+            --tests 'com.phoneuse.agent.ToolExecutorTest.textOnlyRejectsCoordinateTapAndScrollWithoutIndex' \
+            --tests 'com.phoneuse.agent.ToolExecutorTest.textOnlyTypesIntoIndexedEditTextAndScrollsIndexedContainer' \
+            --tests 'com.phoneuse.agent.ToolExecutorTest.textOnlyNoEffectFeedbackIncludesTransientToastText' \
+            --tests 'com.phoneuse.agent.AgentLoopTest.textOnlyNeverAttachesScreenImageAndSendsRecentActionFeedbackAsText' \
+            --tests 'com.phoneuse.app.AgentEventReducerTest' \
+            --tests 'com.phoneuse.ui.chat.DeveloperDiagnosticsTest' \
+            --tests 'com.phoneuse.app.ChatUserGateTest' \
+            --tests 'com.phoneuse.app.LiveTextLimitTest' \
+            --tests 'com.phoneuse.app.AccessibilityReconnectTest' \
+            --tests 'com.phoneuse.agent.ReadDocumentBoundedTest' \
+            --tests 'com.phoneuse.agent.TavilySearchClientTest' \
+            --tests 'com.phoneuse.ui.chat.ChatViewModelTest' \
+            --no-daemon --max-workers=1 --stacktrace 2>&1 | tee /tmp/gradle-test.log
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --no-daemon --max-workers=1
+      - name: Upload installable debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenPhoneUse-v0.0.61
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+      - name: Publish failure details to the check
+        if: failure()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import glob
+          import html
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          log = Path('/tmp/gradle-test.log')
+          if log.exists():
+              lines = log.read_text(errors='replace').splitlines()
+              relevant = [line for line in lines if line.startswith('e: ') or
+                          'What went wrong:' in line or 'Execution failed for task' in line or
+                          line.startswith('FAILURE:') or line.startswith('> Task') and 'FAILED' in line or
+                          line.strip().startswith('Caused by:') or 'AssertionError' in line or
+                          line.strip().startswith('Expected:') or line.strip().startswith('Actual:')]
+              for line in relevant[-40:]:
+                  print('::error title=Gradle output::' + line[:1000])
+          for report in glob.glob('app/build/test-results/testDebugUnitTest/*.xml'):
+              root = ET.parse(report).getroot()
+              for case in root.iter('testcase'):
+                  for failure in list(case):
+                      if failure.tag in ('failure', 'error'):
+                          detail = (failure.get('message', '') + ' ' + (failure.text or '')).strip()
+                          label = f"{case.get('classname', '')}.{case.get('name', '')}: "
+                          print('::error title=Unit test failure::' + html.unescape(label + detail).replace('\n', ' ')[:2000])
+          PY
