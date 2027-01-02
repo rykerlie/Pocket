@@ -65,6 +65,7 @@ class RoutineStoreTest {
             DeferredRun(4, RoutineEvent.DeviceChanged(DeviceKind.BLUETOOTH_CONNECTED, "내 차"), 13),
             DeferredRun(5, RoutineEvent.EventSoon(5, "치과", "강남", 99), 14),
             DeferredRun(6, RoutineEvent.Manual, 15),
+            DeferredRun(7, RoutineEvent.StorageThreshold(7, 4_500_000_000L), 16),
         )
         store.deferred = runs
         store.fenceKey = "1:37.5:127.0:200"

@@ -39,6 +39,10 @@ data class DeferredRun(val routineId: Long, val event: RoutineEvent, val queuedA
                 put("location", e.location)
                 put("starts_at", e.startsAt)
             }
+            is RoutineEvent.StorageThreshold -> {
+                put("type", "storage_threshold")
+                put("free_bytes", e.freeBytes)
+            }
             RoutineEvent.Manual -> put("type", "manual")
         }
     }
@@ -56,6 +60,7 @@ data class DeferredRun(val routineId: Long, val event: RoutineEvent, val queuedA
                 "notification" -> RoutineEvent.NotificationPosted(str("package") ?: return null, str("title"), str("text"), long("posted_at") ?: 0)
                 "device" -> RoutineEvent.DeviceChanged(DeviceKind.fromWire(str("kind")) ?: return null, str("detail"))
                 "event" -> RoutineEvent.EventSoon(id, str("title").orEmpty(), str("location").orEmpty(), long("starts_at") ?: 0)
+                "storage_threshold" -> RoutineEvent.StorageThreshold(id, long("free_bytes") ?: return null)
                 "manual" -> RoutineEvent.Manual
                 else -> return null
             }
